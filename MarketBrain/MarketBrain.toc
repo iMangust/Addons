@@ -1,4 +1,4 @@
-## Interface: 11300
+## Interface: 11509
 ## Title: MarketBrain — Агрегатор выгодных сделок
 ## Title-enUS: MarketBrain - Profit Aggregator
 ## Version: 1.0.0
