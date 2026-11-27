@@ -722,7 +722,13 @@ function MarketBrain.UI.CreateMainFrame()
   frame.StatusText:SetPoint("TOPRIGHT", -44, -16)
   frame.StatusText:SetText("")
 
-  frame.CloseButton = CreateFrame("Button", nil, frame, "UIPanelCloseButtonDefaultAnchors")
+  -- WoW Forever (vanilla): ensure StandardControls is loaded before using its
+  -- templates; "UIPanelCloseButtonDefaultAnchors" is retail-only.
+  if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end
+  local closeTpl = _G["UIPanelCloseButtonDefaultAnchors"] and "UIPanelCloseButtonDefaultAnchors" or "UIPanelCloseButton"
+  frame.CloseButton = CreateFrame("Button", nil, frame, closeTpl)
+  frame.CloseButton:SetSize(24, 24)
+  frame.CloseButton:SetPoint("TOPRIGHT", -6, -6)
   frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
 
   -- Settings gear button (top-right, next to close)
@@ -939,13 +945,15 @@ local function TryFocusAuctionatorSearch(link)
   -- per-tab frames; look for an edit box by name pattern, then by type.
   local patterns = { "SEARCH", "Search" }
   local function scanFrame(root)
-    if not root or not root.GetFramesChildren then return nil end
+    if not root or (not root.GetChildren and not root.GetFramesChildren) then return nil end
     local queue = { root }
     local guard = 0
     while #queue > 0 and guard < 400 do
       guard = guard + 1
       local f = table.remove(queue, 1)
-      for _, child in ipairs({ f:GetChildren() }) do
+      local kids
+      if f.GetFramesChildren then kids = { f:GetFramesChildren() } else kids = { f:GetChildren() } end
+      for _, child in ipairs(kids) do
         if child:IsObjectType("EditBox") then
           local n = child:GetName() or ""
           for _, p in ipairs(patterns) do
@@ -1044,11 +1052,15 @@ function MarketBrain.UI.ToggleSettings()
       sf:ApplyBackdrop()
     end
     tinsert(UISpecialFrames, "MarketBrainSettingsFrame")
+    if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end
+    local closeTpl = _G["UIPanelCloseButtonDefaultAnchors"] and "UIPanelCloseButtonDefaultAnchors" or "UIPanelCloseButton"
+    sf.CloseButton = CreateFrame("Button", nil, sf, closeTpl)
+    sf.CloseButton:SetSize(24, 24)
+    sf.CloseButton:SetPoint("TOPRIGHT", -6, -6)
 
     local title = sf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOP", 0, -20)
     title:SetText(L.SETTINGS_TITLE)
-    sf.CloseButton = CreateFrame("Button", nil, sf, "UIPanelCloseButtonDefaultAnchors")
 
     local s1 = Widgets.Check(sf, "autoAnalyze", L.SET_AUTOANALYZE)
     s1:SetPoint("TOPLEFT", sf, "TOPLEFT", 24, -56)

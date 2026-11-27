@@ -33,7 +33,9 @@ end
 -- Checkbox bound to a Config key (auto save + optional callback)
 --------------------------------------------------------------------------------
 function Widgets.Check(parent, configKey, label, onToggle)
-  local cb = CreateFrame("CheckBox", nil, parent, "UICheckButtonTemplate")
+  -- WoW Forever (vanilla 1.15.x): the frame type is "CheckButton", NOT "CheckBox"
+  -- (that one only exists in retail). Using the wrong type aborts UI construction.
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
   cb.text:SetText(label)
   cb.text:SetFontObject(GameFontHighlightSmall)
   cb.configKey = configKey
