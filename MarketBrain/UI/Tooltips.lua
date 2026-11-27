@@ -10,8 +10,9 @@ local Util = MarketBrain.Util
 local L = MarketBrain.L
 
 local function hubName(h)
-  if h == "ORGRIMMAR" then return L.HUB_ORGRIMMAR end
-  if h == "BOOTY_BAY" then return L.HUB_BUHTA end
+  local Events = MarketBrain.Events
+  if h == "VENDOR" then return L.HUB_VENDOR end
+  if Events and Events.LabelFor then return Events.LabelFor(h) end
   return h or "?"
 end
 
@@ -82,34 +83,44 @@ local function appendDealLines(tooltip, itemID)
   local entry = bestEntry(itemID)
   if not entry or not entry.hubs then return end
 
-  local o, b = entry.hubs.ORGRIMMAR, entry.hubs.BOOTY_BAY
-  local lines = {}
+  local label = MarketBrain.Events and MarketBrain.Events.LabelFor or function(h) return h end
+  -- collect ALL hubs we have data for, sorted by min price (cheapest first)
+  local hubs = {}
+  for h, s in pairs(entry.hubs) do
+    if s and s.min then hubs[#hubs+1] = { h = h, s = s } end
+  end
+  table.sort(hubs, function(a, b) return a.s.min < b.s.min end)
 
-  -- current min prices per hub
+  local lines = {}
   local shown = false
-  for _, pair in ipairs({ { s = o, n = L.HUB_ORGRIMMAR }, { s = b, n = L.HUB_BUHTA } }) do
-    if pair.s and pair.s.min then
-      table.insert(lines, string.format("%s: |cffffffff%s|r (%d лотов)", pair.n, Util.Money(pair.s.min, true), pair.s.count or 0))
-      shown = true
-    end
+
+  -- current min prices per hub (all auction houses)
+  for i = 1, math.min(#hubs, 5) do
+    local pair = hubs[i]
+    table.insert(lines, string.format("%s: |cffffffff%s|r (%d лотов)", label(pair.h), Util.Money(pair.s.min, true), pair.s.count or 0))
+    shown = true
+  end
+  if #hubs > 5 then
+    table.insert(lines, string.format("|cff888888...и ещё %d аукционов|r", #hubs - 5))
   end
 
-  -- arbitrage hint
-  if o and b and o.min and b.min and o.min ~= b.min then
-    local cheap, exp = (o.min < b.min) and { s = o, n = L.HUB_ORGRIMMAR } or { s = b, n = L.HUB_BUHTA },
-                       (o.min < b.min) and { s = b, n = L.HUB_BUHTA } or { s = o, n = L.HUB_ORGRIMMAR }
-    local spread = math.abs(o.min - b.min)
-    if spread >= (MarketBrain.Config.Get("minProfitPerUnit") or 500) then
-      table.insert(lines, string.format("|cffffa500Арбитраж: купить в %s -> продать в %s (+%s)|r",
-        cheap.n, exp.n, Util.Money(spread, true)))
+  -- arbitrage hint: cheapest vs most expensive hub among all scanned
+  if #hubs >= 2 then
+    local cheap, exp = hubs[1], hubs[#hubs]
+    if cheap.s.min ~= exp.s.min then
+      local spread = exp.s.min - cheap.s.min
+      if spread >= (MarketBrain.Config.Get("minProfitPerUnit") or 500) then
+        table.insert(lines, string.format("|cffffa500Арбитраж: купить в %s -> продать в %s (+%s)|r",
+          label(cheap.h), label(exp.h), Util.Money(spread, true)))
+      end
     end
   end
 
   -- vendor flip hint
   if MarketBrain.Config.Get("includeVendor") and MarketBrain.VendorCache then
     local vSell = MarketBrain.VendorCache.SellPrice(itemID)
-    local ahMin = math.min((o and o.min) or math.huge, (b and b.min) or math.huge)
-    if vSell and vSell > 0 and ahMin < math.huge and ahMin < vSell then
+    local ahMin = (#hubs > 0) and hubs[1].s.min or nil
+    if vSell and vSell > 0 and ahMin and ahMin < vSell then
       table.insert(lines, string.format("|cff00ff00Вендор платит %s -> профит %s/шт|r",
         Util.Money(vSell, true), Util.Money(vSell - ahMin, true)))
     end

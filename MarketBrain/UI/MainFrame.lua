@@ -12,7 +12,7 @@ local VISIBLE_ROWS = 15
 
 -- UI state shared with the settings panel / command bar
 MarketBrain.UI.State = {
-  hubFilter = "ALL",     -- ALL | ORGRIMMAR | BOOTY_BAY
+  hubFilter = "ALL",     -- ALL | any hub key (ORGRIMMAR, BOOTY_BAY, UNDERCITY, ...)
   minRoiOverride = nil,  -- quick filter chip state (nil = use config)
 }
 
@@ -155,10 +155,23 @@ local function rebuildFiltered()
 end
 
 local function hubLabel(hub)
-  if hub == "ORGRIMMAR" then return L.HUB_ORGRIMMAR end
-  if hub == "BOOTY_BAY" then return L.HUB_BUHTA end
   if hub == "VENDOR" then return L.HUB_VENDOR end
+  if hub == "BASELINE" then return L.FILTER_ALL and "≈" or "-" end
+  local Events = MarketBrain.Events
+  if Events and Events.LabelFor then return Events.LabelFor(hub) end
   return hub or "-"
+end
+
+-- All hub keys currently present in scanner data (any auction house we've seen)
+local function knownHubs()
+  local set, out = {}, {}
+  for _, entry in pairs(MarketBrain.Scanner.Items or {}) do
+    for hub in pairs(entry.hubs or {}) do
+      if not set[hub] then set[hub] = true; out[#out+1] = hub end
+    end
+  end
+  table.sort(out, function(a, b) return hubLabel(a) < hubLabel(b) end)
+  return out
 end
 
 local function fmtCell(deal, colKey, tabKey)
@@ -170,12 +183,21 @@ local function fmtCell(deal, colKey, tabKey)
     local price = deal.min or deal.buy
     return Util.Money(price, true)
   elseif colKey == "COL_AVG" then
-    local v = deal.avg or deal.avgO
+    local v = deal.avg
     if tabKey == "watch" then
+      -- show per-hub averages for ALL hubs of this item
+      local entry = MarketBrain.Scanner.Items[deal.id]
       local parts = {}
-      if deal.avgO then parts[#parts+1] = L.HUB_ORGRIMMAR:sub(1,3) .. " " .. Util.Money(deal.avgO, true) end
-      if deal.avgB then parts[#parts+1] = L.HUB_BUHTA:sub(1,3) .. " " .. Util.Money(deal.avgB, true) end
-      return table.concat(parts, " / ")
+      if entry then
+        local hubs = {}
+        for h, s in pairs(entry.hubs or {}) do hubs[#hubs+1] = { h = h, a = (s.count and s.count > 0) and math.floor(s.sum / s.count) or nil } end
+        table.sort(hubs, function(x, y) return hubLabel(x.h) < hubLabel(y.h) end)
+        for _, hp in ipairs(hubs) do
+          if hp.a then parts[#parts+1] = hubLabel(hp.h):sub(1, 6) .. " " .. Util.Money(hp.a, true) end
+        end
+      end
+      if #parts == 0 and deal.min then return Util.Money(deal.min, true) end
+      return table.concat(parts, " | ")
     end
     return Util.Money(v, true)
   elseif colKey == "COL_MAX" then
@@ -405,7 +427,7 @@ local function BuildCommandBar(parent)
 end
 
 --------------------------------------------------------------------------------
--- Hub filter chips (Все / Оргриммар / Пиратская Бухта) + ROI chip
+-- Hub filter chips (Все + every auction house we have data for) + ROI chip
 --------------------------------------------------------------------------------
 local function SetHubFilter(hub)
   MarketBrain.UI.State.hubFilter = hub
@@ -417,37 +439,54 @@ local function SetHubFilter(hub)
   RenderRows()
 end
 
+local function AddChip(bar, prev, hubKey, text)
+  local chip = CreateFrame("Button", nil, bar)
+  chip:SetHeight(20)
+  chip.hub = hubKey
+  if prev then chip:SetPoint("LEFT", prev, "RIGHT", 6, 0)
+  else chip:SetPoint("LEFT", bar, "LEFT", 0, 0) end
+  local bg = chip:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints(true)
+  bg:SetColorTexture(0, 0.2, 0.35, 0.6)
+  chip.bg = bg
+  local bd = chip:CreateTexture(nil, "BORDER")
+  bd:SetAllPoints(true)
+  bd:SetColorTexture(0.4, 0.6, 0.8, 0.5)
+  local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  fs:SetPoint("CENTER")
+  fs:SetText(text)
+  chip.text = fs
+  chip:SetWidth(fs:GetStringWidth() + 18)
+  chip:RegisterForClicks("AnyUp")
+  chip:SetScript("OnClick", function() SetHubFilter(hubKey) end)
+  bar.chips[#bar.chips + 1] = chip
+  return chip
+end
+
+local function RebuildHubChips()
+  local bar = frame.HubBar
+  for _, chip in ipairs(bar.chips) do chip:Hide() end
+  wipe(bar.chips)
+  local prev = AddChip(bar, nil, "ALL", L.FILTER_ALL)
+  -- one chip per hub actually present in our data (Orgrimmar, Booty Bay,
+  -- Undercity, Gadgetzan, ... whatever we've scanned), max ~8 visible
+  local hubs = knownHubs()
+  local shown = 0
+  for i = 1, #hubs do
+    if hubs[i] ~= "BASELINE" and shown < 8 then
+      prev = AddChip(bar, prev, hubs[i], hubLabel(hubs[i]))
+      shown = shown + 1
+    end
+  end
+  SetHubFilter(MarketBrain.UI.State.hubFilter or "ALL")
+end
+
 local function BuildHubBar(parent)
   local bar = CreateFrame("Frame", nil, parent)
   bar:SetHeight(22)
   bar.chips = {}
-  local defs = {
-    { hub = "ALL",       text = L.FILTER_ALL },
-    { hub = "ORGRIMMAR", text = L.HUB_ORGRIMMAR },
-    { hub = "BOOTY_BAY", text = L.HUB_BUHTA },
-  }
-  local prev
-  for i, d in ipairs(defs) do
-    local chip = CreateFrame("Button", nil, bar)
-    chip:SetSize(96, 20)
-    chip.hub = d.hub
-    if prev then chip:SetPoint("LEFT", prev, "RIGHT", 6, 0)
-    else chip:SetPoint("LEFT", bar, "LEFT", 0, 0) end
-    local bg = chip:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(true)
-    bg:SetColorTexture(0, 0.2, 0.35, 0.6)
-    chip.bg = bg
-    local bd = chip:CreateTexture(nil, "BORDER")
-    bd:SetAllPoints(true)
-    bd:SetColorTexture(0.4, 0.6, 0.8, 0.5)
-    local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("CENTER")
-    fs:SetText(d.text)
-    chip.text = fs
-    chip:SetScript("OnClick", function() SetHubFilter(d.hub) end)
-    bar.chips[i] = chip
-    prev = chip
-  end
+  RebuildHubChips()
+  local prev = bar.chips[#bar.chips]
 
   -- ROI quick chip
   local roi = CreateFrame("Button", nil, bar)
@@ -751,6 +790,7 @@ function MarketBrain.UI.CreateMainFrame()
 
   -- Events -> refresh
   MarketBrain.Events.On(MarketBrain.Events.ANALYZED, "MainFrame", function()
+    RebuildHubChips()          -- new hubs may have appeared in data
     RenderRows()
     MarketBrain.UI.UpdateStatus()
     UpdateTabHighlight()
@@ -858,9 +898,8 @@ function MarketBrain.UI.RowClicked(deal)
   local link = deal.link
   if not link then
     local entry = MarketBrain.Scanner.Items[deal.id]
-    for _, hub in ipairs({ "ORGRIMMAR", "BOOTY_BAY" }) do
-      local s = entry and entry.hubs and entry.hubs[hub]
-      if s and s.bestLink then link = s.bestLink break end
+    for _, s in pairs(entry and entry.hubs or {}) do
+      if s.bestLink then link = s.bestLink break end
     end
   end
   if not link then

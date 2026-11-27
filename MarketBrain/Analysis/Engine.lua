@@ -12,7 +12,42 @@ local Engine = MarketBrain.Engine
 Engine.Results = nil -- { buyCheap = {}, sellHigh = {}, arb = {}, vendor = {}, watch = {}, generated = ts }
 
 local Util = MarketBrain.Util
-local HUBS = { "ORGRIMMAR", "BOOTY_BAY" }
+-- HUBS is intentionally NOT hardcoded: every auction house we ever see is
+-- tracked dynamically in entry.hubs[hubKey]. Helpers below enumerate them.
+
+--------------------------------------------------------------------------------
+-- Hub enumeration helpers (work with ANY number of hubs)
+--------------------------------------------------------------------------------
+local function hubList(entry)
+  local out = {}
+  for key, stats in pairs(entry.hubs or {}) do
+    out[#out+1] = { h = key, s = stats }
+  end
+  table.sort(out, function(a, b) return a.h < b.h end) -- stable order
+  return out
+end
+
+local function avgOf(stats)
+  if stats and stats.count and stats.count > 0 then
+    return math.floor(stats.sum / stats.count)
+  end
+  return nil
+end
+
+-- Global average across all hubs + per-hub averages
+local function hubAverages(entry)
+  local perHub, total, n = {}, 0, 0
+  for _, pair in ipairs(hubList(entry)) do
+    local a = avgOf(pair.s)
+    if a then
+      perHub[pair.h] = a
+      total = total + a
+      n = n + 1
+    end
+  end
+  local globalAvg = n > 0 and math.floor(total / n) or nil
+  return perHub, globalAvg
+end
 
 --------------------------------------------------------------------------------
 -- Economics helpers
@@ -78,21 +113,25 @@ function Engine.Analyze()
 
   for itemID, entry in pairs(MarketBrain.Scanner.Items) do
     if entry.name then
-      local o, b = hubStats(entry, "ORGRIMMAR"), hubStats(entry, "BOOTY_BAY")
-      local avgO = (o and o.count and o.count > 0) and math.floor(o.sum / o.count) or nil
-      local avgB = (b and b.count and b.count > 0) and math.floor(b.sum / b.count) or nil
-      local globalAvg = nil
-      if avgO and avgB then globalAvg = math.floor((avgO + avgB) / 2)
-      elseif avgO then globalAvg = avgO
-      elseif avgB then globalAvg = avgB end
+      local hubs = hubList(entry)
+      local perHubAvg, globalAvg = hubAverages(entry)
 
       ------------------------------------------------------------------
-      -- 1) BUY CHEAP: min price here is well below the fair value
+      -- 1) BUY CHEAP: min price at a hub is well below the fair value
+      --    (fair = average of ALL OTHER hubs, falling back to global avg)
       ------------------------------------------------------------------
-      for _, pair in ipairs({ { h = "ORGRIMMAR", s = o, alt = avgB }, { h = "BOOTY_BAY", s = b, alt = avgO } }) do
+      for _, pair in ipairs(hubs) do
         local stats = pair.s
         if stats and freshEnough(stats) then
-          local fair = pair.alt or globalAvg
+          -- fair value excluding this hub itself
+          local sum, n, fair = 0, 0, nil
+          for _, other in ipairs(hubs) do
+            if other.h ~= pair.h then
+              local a = perHubAvg[other.h]
+              if a then sum = sum + a; n = n + 1 end
+            end
+          end
+          if n > 0 then fair = math.floor(sum / n) else fair = globalAvg end
           if fair and stats.min and stats.min < fair then
             local profit = fair - stats.min
             local roi = roiPct(profit, stats.min)
@@ -108,19 +147,21 @@ function Engine.Analyze()
       end
 
       ------------------------------------------------------------------
-      -- 2) SELL HIGH: current max is far above average -> post just under max
+      -- 2) SELL HIGH: current max at a hub is far above that hub's
+      --    average -> post just under max to catch the fat buyer
       ------------------------------------------------------------------
-      for _, pair in ipairs({ { h = "ORGRIMMAR", s = o, avg = avgO }, { h = "BOOTY_BAY", s = b, avg = avgB } }) do
+      for _, pair in ipairs(hubs) do
         local stats = pair.s
-        if stats and freshEnough(stats) and stats.max and pair.avg and stats.max > pair.avg * 1.15 then
+        local avg = perHubAvg[pair.h]
+        if stats and freshEnough(stats) and stats.max and avg and stats.max > avg * 1.15 then
           local target = stats.max - 1 -- undercut the top lot by 1 copper
-          local profit = netFlip(pair.avg, target)
+          local profit = netFlip(avg, target)
           if profit then
-            local roi = roiPct(profit, pair.avg)
+            local roi = roiPct(profit, avg)
             if passesFilters(profit, roi) then
               table.insert(res.sellHigh, {
                 id = itemID, name = entry.name, icon = entry.icon, quality = entry.quality,
-                hub = pair.h, max = stats.max, avg = pair.avg, count = stats.count, units = stats.units,
+                hub = pair.h, max = stats.max, avg = avg, count = stats.count, units = stats.units,
                 profit = profit, roi = roi,
               })
             end
@@ -129,45 +170,50 @@ function Engine.Analyze()
       end
 
       ------------------------------------------------------------------
-      -- 3) HUB ARBITRAGE: buy min@cheapHub, sell near avg@expensiveHub
+      -- 3) HUB ARBITRAGE: compare EVERY pair of hubs we have data for.
+      --    Buy min@cheapHub, sell just under min@expensiveHub.
+      --    Keeps only the best (max-profit) direction per item.
       ------------------------------------------------------------------
-      if enoughLots(o) and enoughLots(b) and freshEnough(o) and freshEnough(b) then
-        local cheap, expensive, cheapName, expName = o, b, "ORGRIMMAR", "BOOTY_BAY"
-        if (avgB or 0) < (avgO or 0) then
-          cheap, expensive, cheapName, expName = b, o, "BOOTY_BAY", "ORGRIMMAR"
-        end
-        if cheap.min and expensive.min then
-          -- realistic exit: we can't beat the destination's current min, so price just under it
-          local sellAt = expensive.min - 1
-          local profit = netFlip(cheap.min, sellAt)
-          if profit then
-            local roi = roiPct(profit, cheap.min)
-            if passesFilters(profit, roi) then
-              local transferFee = 0 -- mailbox fee negligible; kept for future config
-              table.insert(res.arb, {
-                id = itemID, name = entry.name, icon = entry.icon, quality = entry.quality,
-                from = cheapName, to = expName,
-                buy = cheap.min, sell = sellAt,
-                profit = profit - transferFee, roi = roiPct(profit - transferFee, cheap.min),
-                buyCount = cheap.count, sellCount = expensive.count,
-                units = math.min(cheap.units or 1, expensive.units or 1),
-                link = cheap.bestLink,
-              })
+      local bestArb = nil
+      for _, cheapPair in ipairs(hubs) do
+        for _, expPair in ipairs(hubs) do
+          if cheapPair.h ~= expPair.h
+             and enoughLots(cheapPair.s) and enoughLots(expPair.s)
+             and freshEnough(cheapPair.s) and freshEnough(expPair.s) then
+            local cheap, expensive = cheapPair.s, expPair.s
+            if cheap.min and expensive.min and expensive.min > cheap.min then
+              -- realistic exit: we can't beat the destination's current min
+              local sellAt = expensive.min - 1
+              local profit = netFlip(cheap.min, sellAt)
+              if profit and (not bestArb or profit > bestArb.profit) then
+                bestArb = {
+                  id = itemID, name = entry.name, icon = entry.icon, quality = entry.quality,
+                  from = cheapPair.h, to = expPair.h,
+                  buy = cheap.min, sell = sellAt,
+                  profit = profit, roi = roiPct(profit, cheap.min),
+                  buyCount = cheap.count, sellCount = expensive.count,
+                  units = math.min(cheap.units or 1, expensive.units or 1),
+                  link = cheap.bestLink,
+                }
+              end
             end
           end
         end
       end
+      if bestArb and passesFilters(bestArb.profit, bestArb.roi) then
+        table.insert(res.arb, bestArb)
+      end
 
       ------------------------------------------------------------------
-      -- 4) VENDOR FLIP: AH min below vendor sell price
+      -- 4) VENDOR FLIP: AH min (at ANY hub) below vendor sell price
       --    Uses last-known data even if slightly stale, since vendor prices
       --    never change and the AH minimum is a hard "you could buy it now"
-      --    signal from the most recent scan of either hub.
+      --    signal from the most recent scan.
       ------------------------------------------------------------------
       if ConfigVal("includeVendor") then
         local vSell = MarketBrain.VendorCache and MarketBrain.VendorCache.SellPrice(itemID)
         if vSell and vSell > 0 then
-          for _, pair in ipairs({ { h = "ORGRIMMAR", s = o }, { h = "BOOTY_BAY", s = b } }) do
+          for _, pair in ipairs(hubs) do
             local stats = pair.s
             if stats and stats.min and stats.min > 0 and stats.min < vSell then
               -- no AH deposit when selling to vendor; pure margin
@@ -188,7 +234,7 @@ function Engine.Analyze()
   end
 
   ------------------------------------------------------------------
-  -- 5) WATCHLIST trends
+  -- 5) WATCHLIST trends (all hubs)
   ------------------------------------------------------------------
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   local history = MARKETBRAIN_DB.history or {}
@@ -196,17 +242,19 @@ function Engine.Analyze()
     local id = tonumber(key) or w.id
     local entry = MarketBrain.Scanner.Items[id]
     if entry then
-      local o, b = hubStats(entry, "ORGRIMMAR"), hubStats(entry, "BOOTY_BAY")
-      local cur = (o and o.min) or (b and b.min)
+      local cur, curHub = nil, nil
+      for _, pair in ipairs(hubList(entry)) do
+        if pair.s.min and pair.s.min > 0 and (not cur or pair.s.min < cur) then
+          cur, curHub = pair.s.min, pair.h
+        end
+      end
       local hist = history[key]
       local prev = hist and hist.prevMin or nil
       local delta = nil
       if cur and prev and prev > 0 then delta = cur - prev end
       table.insert(res.watch, {
         id = id, name = entry.name, icon = entry.icon, quality = entry.quality,
-        min = cur, avgO = o and o.count and math.floor(o.sum / o.count) or nil,
-        avgB = b and b.count and math.floor(b.sum / b.count) or nil,
-        delta = delta,
+        min = cur, hub = curHub, delta = delta,
       })
     end
   end
@@ -243,9 +291,12 @@ function Engine.saveHistory()
   MARKETBRAIN_DB.history = MARKETBRAIN_DB.history or {}
   local day = math.floor(time() / 86400)
   for itemID, entry in pairs(MarketBrain.Scanner.Items) do
-    local o, b = entry.hubs and entry.hubs.ORGRIMMAR, entry.hubs and entry.hubs.BOOTY_BAY
-    local minNow = math.min((o and o.min) or math.huge, (b and b.min) or math.huge)
-    if minNow < math.huge then
+    -- cheapest current min across ALL hubs
+    local minNow = nil
+    for _, s in pairs(entry.hubs or {}) do
+      if s.min and s.min > 0 and (not minNow or s.min < minNow) then minNow = s.min end
+    end
+    if minNow then
       local key = tostring(itemID)
       local h = MARKETBRAIN_DB.history[key]
       if not h then

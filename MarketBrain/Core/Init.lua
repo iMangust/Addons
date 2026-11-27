@@ -91,19 +91,15 @@ function Init.SyncFromAuctionator()
         end
       end
       if entry then
-        -- apply as a baseline to any hub we have no fresh data for
-        for _, hub in ipairs({ "ORGRIMMAR", "BOOTY_BAY" }) do
-          local s = entry.hubs[hub]
-          if not s or (s.fromAuct and (time() - (s.lastUpdate or 0)) > 6 * 3600)
-             or (not s.fromAuct and (time() - (s.lastUpdate or 0)) > 6 * 3600) then
-            if not s or s.fromAuct then
-              entry.hubs[hub] = {
-                min = price, max = price, sum = price, count = 1, units = 1,
-                lastUpdate = time(), bestLink = nil, fromAuct = true,
-              }
-              synced = synced + 1
-            end
-          end
+        -- apply as a baseline (we don't know which AH Auctionator's price came from)
+        local hub = MarketBrain.Events.LastKnownHub or "BASELINE"
+        local s = entry.hubs[hub]
+        if not s or s.fromAuct then
+          entry.hubs[hub] = {
+            min = price, max = price, sum = price, count = 1, units = 1,
+            lastUpdate = time(), bestLink = nil, fromAuct = true,
+          }
+          synced = synced + 1
         end
       end
     end
@@ -291,6 +287,16 @@ startupFrame:SetScript("OnEvent", function(self, event, addonName)
   MARKETBRAIN_DB.watch = MARKETBRAIN_DB.watch or {}
   MARKETBRAIN_DB.history = MARKETBRAIN_DB.history or {}
   MARKETBRAIN_DB.vendor = MARKETBRAIN_DB.vendor or {}
+  MARKETBRAIN_DB.hubLabels = MARKETBRAIN_DB.hubLabels or {}
+
+  -- Restore human labels for dynamically-discovered auction houses
+  local Events = MarketBrain.Events
+  if Events and Events.HubLabels then
+    for k, v in pairs(MARKETBRAIN_DB.hubLabels) do Events.HubLabels[k] = v end
+    Events.On(Events.SCAN_FINISHED, "PersistHubLabels", function()
+      for k, v in pairs(Events.HubLabels or {}) do MARKETBRAIN_DB.hubLabels[k] = v end
+    end)
+  end
 
   if not Util.AuctionatorReady() then
     Util.Error(L.AUCTIONATOR_MISSING)

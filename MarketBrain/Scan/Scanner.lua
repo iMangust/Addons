@@ -1,5 +1,6 @@
 -- MarketBrain scanner
--- Collects raw auction data per hub (ORGRIMMAR / BOOTY_BAY) and merges it into
+-- Collects raw auction data per hub (ALL auction houses — Orgrimmar, Booty Bay,
+-- Undercity, Thunder Bluff, Gadgetzan, ... any hub we ever connect to) and merges it into
 -- a persistent snapshot used by the analysis engine.
 --
 -- Two sources of data:
@@ -11,7 +12,7 @@ MarketBrain = MarketBrain or {}
 MarketBrain.Scanner = {}
 local Scanner = MarketBrain.Scanner
 
-Scanner.Items = {}        -- [itemID] = { name, icon, quality, hubs = { ORGRIMMAR = stats, BOOTY_BAY = stats } }
+Scanner.Items = {}        -- [itemID] = { name, icon, quality, hubs = { [hubKey] = stats, ... } } one entry per AUCTION HOUSE
 Scanner.LastFullScan = {} -- [hub] = timestamp
 Scanner.Scanning = false
 Scanner.Progress = 0
@@ -192,11 +193,24 @@ end)
 function Scanner.MergeAuctionatorDB()
   if not MarketBrain.Util.AuctionatorReady() then return 0 end
   local merged = 0
+  -- Auctionator's DB is a realm-wide baseline; put it under the last-known
+  -- hub (or BASELINE) only where we have no fresher own data.
+  local homeHub = (MarketBrain.Events.Current and MarketBrain.Events.Current())
+                  or MarketBrain.Events.LastKnownHub
+                  or "BASELINE"
   for itemID, entry in pairs(Scanner.Items) do
-    if not entry.hubs.ORGRIMMAR or not entry.hubs.BOOTY_BAY then
+    local hasFresh = false
+    for _, s in pairs(entry.hubs or {}) do
+      if s.lastUpdate and (time() - s.lastUpdate) < 6 * 3600 then hasFresh = true break end
+    end
+    if not hasFresh then
       local price = MarketBrain.Util.AHPriceByItemID(itemID)
       if price then
-        local hub = entry.hubs.ORGRIMMAR and "BOOTY_BAY" or "ORGRIMMAR"
+        local hub = homeHub
+        if entry.hubs[hub] and entry.hubs[hub].min then
+          -- home already has this item; use as baseline elsewhere instead
+          hub = "BASELINE"
+        end
         if not entry.hubs[hub] then entry.hubs[hub] = NewHubStats() end
         local stats = entry.hubs[hub]
         if stats.min == nil then
