@@ -1,0 +1,274 @@
+-- MarketBrain bootstrap: slash commands, Auctionator integration, auto-analysis.
+-- This file loads last (see MarketBrain.toc) so every module is defined.
+MarketBrain = MarketBrain or {}
+
+local Util = MarketBrain.Util
+local L = MarketBrain.L
+local Events = MarketBrain.Events
+
+Init = {}
+MarketBrain.Init = Init
+
+Init.Ready = false
+
+--------------------------------------------------------------------------------
+-- Database sync from Auctionator (passive reuse of its full-scan results)
+-- After every Auctionator scan we refresh the "other hub" baseline prices from
+-- AUCTIONATOR_PRICE_DATABASE and re-run the analysis if autoAnalyze is on.
+--------------------------------------------------------------------------------
+local function ExtractItemIDFromDBKey(key)
+  if type(key) ~= "string" then return nil end
+  -- plain item keys are numeric strings; gear keys look like "gr:<id>:<suffix>"
+  local id = key:match("^gr:(%d+)") or key:match("^item:(%d+)") or key:match("^(%d+)$")
+  return id and tonumber(id) or nil
+end
+
+local function LatestDatabasePrice(priceData)
+  if type(priceData) ~= "table" then return nil end
+  local m = priceData.m
+  if m and m > 0 then return m end
+  local bestDay, bestVal = -1, nil
+  if type(priceData.h) == "table" then
+    for day, val in pairs(priceData.h) do
+      local d = tonumber(day)
+      if d and d > bestDay and val and val > 0 then bestDay, bestVal = d, val end
+    end
+  end
+  return bestVal
+end
+
+-- Fill missing hub stats from Auctionator's price database (single-realm view).
+-- These entries are marked `fromAuct = true` so a real per-hub scan overrides them.
+function Init.SyncFromAuctionator()
+  if not Util.AuctionatorReady() then return 0 end
+  local db = _G.AUCTIONATOR_PRICE_DATABASE
+  if not db then return 0 end
+
+  local realm = GetRealmName()
+  local realmData = db[realm] or db["*"]
+  if not realmData or type(realmData.entries) ~= "table" then return 0 end
+
+  local synced = 0
+  for key, priceData in pairs(realmData.entries) do
+    local itemID = ExtractItemIDFromDBKey(key)
+    local price = LatestDatabasePrice(priceData)
+    if itemID and price and price > 0 then
+      local entry = MarketBrain.Scanner.Items[itemID]
+      if not entry then
+        local name, _, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfoInstant(itemID)
+        if name then
+          entry = { id = itemID, name = name, icon = icon, quality = quality or 0, hubs = {} }
+          MarketBrain.Scanner.Items[itemID] = entry
+        end
+      end
+      if entry then
+        -- apply to any hub we have no fresh data for
+        for _, hub in ipairs({ "ORGRIMMAR", "BOOTY_BAY" }) do
+          local s = entry.hubs[hub]
+          if not s or (s.lastUpdate and (time() - s.lastUpdate) > 6 * 3600) then
+            entry.hubs[hub] = {
+              min = price, max = price, sum = price, count = 1, units = 1,
+              lastUpdate = time(), bestLink = nil, fromAuct = true,
+            }
+            synced = synced + 1
+          end
+        end
+      end
+    end
+  end
+  if synced > 0 then
+    Events.Fire(Events.DATA_UPDATED)
+  end
+  return synced
+end
+
+--------------------------------------------------------------------------------
+-- Hook into Auctionator's EventBus: react when ITS full scan finishes
+--------------------------------------------------------------------------------
+local auctListenerFrame
+local pendingAutoAnalyze = false
+
+local function OnAuctionatorScanComplete()
+  Init.SyncFromAuctionator()
+  MarketBrain.VendorCache.MergeAuctionator()
+  if MarketBrain.Config.Get("autoAnalyze") then
+    -- debounce: several events can fire in quick succession
+    if not pendingAutoAnalyze then
+      pendingAutoAnalyze = true
+      C_Timer.After(2, function()
+        pendingAutoAnalyze = false
+        MarketBrain.Engine.Analyze()
+        if MarketBrain.UI.UpdateStatus then MarketBrain.UI.UpdateStatus() end
+        Util.Message("Автоскан: данные Auctionator обновлены, анализ пересчитан.")
+      end)
+    end
+  end
+end
+
+function Init.RegisterAuctionatorHooks()
+  if auctListenerFrame then return end
+  if not (_G.Auctionator and Auctionator.EventBus and Auctionator.FullScan and Auctionator.FullScan.Events) then
+    return false
+  end
+  auctListenerFrame = CreateFrame("Frame")
+  Auctionator.EventBus:RegisterSource(auctListenerFrame, "MarketBrain")
+  Auctionator.EventBus:Register({
+    ReceiveEvent = function(_, eventName)
+      if eventName == Auctionator.FullScan.Events.ScanComplete
+        or eventName == Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events.ScanComplete then
+        OnAuctionatorScanComplete()
+      end
+    end
+  }, (function()
+    local evts = { Auctionator.FullScan.Events.ScanComplete }
+    if Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events then
+      table.insert(evts, Auctionator.IncrementalScan.Events.ScanComplete)
+    end
+    return evts
+  end)())
+  return true
+end
+
+--------------------------------------------------------------------------------
+-- Auto-analyze after OUR OWN scans too
+--------------------------------------------------------------------------------
+Events.On(Events.SCAN_FINISHED, "Init", function(success)
+  if success and MarketBrain.Config.Get("autoAnalyze") then
+    MarketBrain.Engine.Analyze()
+  end
+end)
+
+--------------------------------------------------------------------------------
+-- Chat-link detection: shift-clicking an item link in chat while enabled adds it
+-- to the watchlist (classic companion-addon convenience).
+--------------------------------------------------------------------------------
+local linkWatcher = CreateFrame("Frame")
+local lastSeenLink = nil
+linkWatcher:SetScript("OnUpdate", function(self, elapsed)
+  self.elapsed = (self.elapsed or 0) + elapsed
+  if self.elapsed < 0.5 then return end
+  self.elapsed = 0
+  if ChatEdit_GetActiveCommitText then
+    local text = ChatEdit_GetActiveCommitText()
+    if text and text ~= lastSeenLink then
+      lastSeenLink = text
+      local id = Util.ItemIDFromLink(text)
+      if id and MarketBrain.Watchlist.Add(id) then
+        local name = Util.NameFromLink(text) or GetItemInfo(id)
+        Util.Message((L.WATCH_ADDED):format(name or id))
+      end
+    end
+  end
+end)
+
+--------------------------------------------------------------------------------
+-- Slash command /mb (primary) + /marketbrain (alias)
+--------------------------------------------------------------------------------
+SLASH_MARKETBRAIN1 = "/mb"
+SLASH_MARKETBRAIN2 = "/marketbrain"
+
+local function Split(input)
+  input = (input or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  local cmd, rest = input:match("^(%S+)%s*(.*)$")
+  if not cmd then cmd, rest = "", "" end
+  return cmd:lower(), rest
+end
+
+SlashCmdList["MARKETBRAIN"] = function(input)
+  local cmd, rest = Split(input)
+
+  if cmd == "scan" then
+    if not Events.IsAHOpen() then
+      Util.Message(L.NOT_AT_AH)
+      return
+    end
+    MarketBrain.Scanner.StartFullScan()
+  elseif cmd == "quick" or cmd == "buy" then
+    -- quick pass: capture whatever is loaded + sync Auctionator's DB + analyze
+    if Events.IsAHOpen() then
+      MarketBrain.Scanner.ProcessListView(Events.CurrentHub())
+    end
+    Init.SyncFromAuctionator()
+    MarketBrain.Engine.Analyze()
+    if MarketBrain.UI.UpdateStatus then MarketBrain.UI.UpdateStatus() end
+    if MarketBrain.UI.Toggle and not (MarketBrain.UI.IsShown and MarketBrain.UI.IsShown()) then
+      MarketBrain.UI.Toggle()
+    end
+  elseif cmd == "analyze" then
+    Init.SyncFromAuctionator()
+    MarketBrain.Engine.Analyze()
+    if MarketBrain.UI.UpdateStatus then MarketBrain.UI.UpdateStatus() end
+    Util.Message("Анализ завершён.")
+  elseif cmd == "sync" then
+    local n = Init.SyncFromAuctionator()
+    Util.Message(("Данные Auctionator синхронизированы: %d записей"):format(n))
+  elseif cmd == "top" or cmd == "open" or cmd == "" then
+    if MarketBrain.UI.Toggle then MarketBrain.UI.Toggle() else Util.Message("UI не загружен.") end
+  elseif cmd == "watch" then
+    if rest == "" then
+      Util.Error("Использование: /mb watch <название предмета>")
+      return
+    end
+    local found = MarketBrain.Watchlist.FindByName(rest)
+    if found then
+      MarketBrain.Watchlist.Add(found.id, found.name, found.icon)
+      Util.Message((L.WATCH_ADDED):format(found.name))
+    else
+      Util.Error("Предмет не найден в кэше скана: " .. rest .. ". Сначала выполните /mb scan.")
+    end
+  elseif cmd == "unwatch" then
+    local found = MarketBrain.Watchlist.FindByName(rest)
+    if found and MarketBrain.Watchlist.Remove(found.id) then
+      Util.Message((L.WATCH_REMOVED):format(found.name))
+    else
+      Util.Error("Не найдено в списке слежения: " .. rest)
+    end
+  elseif cmd == "config" or cmd == "settings" then
+    if MarketBrain.UI.ToggleSettings then MarketBrain.UI.ToggleSettings() end
+  elseif cmd == "clear" then
+    MarketBrain.Scanner.Reset()
+    MarketBrain.Engine.Results = nil
+    Util.Message("Кэш скана очищен.")
+  elseif cmd == "help" then
+    print(L.COMMANDS_HELP)
+  else
+    Util.Error("Неизвестная команда: " .. cmd)
+    print(L.COMMANDS_HELP)
+  end
+end
+
+--------------------------------------------------------------------------------
+-- Startup
+--------------------------------------------------------------------------------
+local startupFrame = CreateFrame("Frame")
+startupFrame:RegisterEvent("ADDON_LOADED")
+startupFrame:SetScript("OnEvent", function(self, event, addonName)
+  if addonName ~= "MarketBrain" then return end
+  self:UnregisterEvent("ADDON_LOADED")
+
+  MARKETBRAIN_DB = MARKETBRAIN_DB or {}
+  MARKETBRAIN_DB.settings = MARKETBRAIN_DB.settings or {}
+  MARKETBRAIN_DB.watch = MARKETBRAIN_DB.watch or {}
+  MARKETBRAIN_DB.history = MARKETBRAIN_DB.history or {}
+  MARKETBRAIN_DB.vendor = MARKETBRAIN_DB.vendor or {}
+
+  if not Util.AuctionatorReady() then
+    Util.Error(L.AUCTIONATOR_MISSING)
+  end
+
+  MarketBrain.VendorCache.LoadFromSaved()
+  MarketBrain.VendorCache.MergeAuctionator()
+
+  if MarketBrain.Minimap then MarketBrain.Minimap.Init() end
+
+  Init.Ready = true
+  Util.Message("|cff66ff66готов!|r Работаем в паре с Auctionator. Напишите |cffffff00/mb|r для списка команд.")
+end)
+
+-- Auctionator may load AFTER us (load order isn't guaranteed by Dependencies at
+-- runtime in all clients), so keep trying to register hooks until it succeeds.
+local hookTimer = C_Timer.NewTicker(2, function()
+  if Init.RegisterAuctionatorHooks() then
+    hookTimer:Cancel()
+  end
+end)

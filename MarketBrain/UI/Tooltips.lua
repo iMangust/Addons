@@ -1,0 +1,167 @@
+-- MarketBrain tooltip integration
+-- 1) Hooks GameTooltip for any item and appends a compact "deal line":
+--    best buy price per hub, vendor flip margin, cross-hub arbitrage hint.
+-- 2) MarketBrain.Tooltips.ShowDeal(row, deal) — detailed tooltip for deal rows.
+MarketBrain = MarketBrain or {}
+MarketBrain.Tooltips = {}
+local Tooltips = MarketBrain.Tooltips
+
+local Util = MarketBrain.Util
+local L = MarketBrain.L
+
+local function hubName(h)
+  if h == "ORGRIMMAR" then return L.HUB_ORGRIMMAR end
+  if h == "BOOTY_BAY" then return L.HUB_BUHTA end
+  return h or "?"
+end
+
+--------------------------------------------------------------------------------
+-- Deal-row tooltip (hover over a result row in the main window)
+--------------------------------------------------------------------------------
+function Tooltips.ShowDeal(row, deal)
+  GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+  GameTooltip:ClearLines()
+
+  if deal.id then
+    local link = deal.link or (C_Item and C_Item.GetItemLinkByItemID and select(2, C_Item.GetItemInfo(deal.id)))
+    if link then
+      GameTooltip:SetHyperlink(link)
+    else
+      GameTooltip:AddLine(deal.name or ("Item " .. tostring(deal.id)), 1, 1, 1)
+    end
+  end
+
+  GameTooltip:AddLine(" ")
+
+  if deal.kind == "arb" or (deal.from and deal.to) then
+    GameTooltip:AddDoubleLine(L.COL_FROM .. ": " .. hubName(deal.from), Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine(L.COL_TO   .. ": " .. hubName(deal.to),   Util.Money(deal.sell), 0.6, 0.8, 1, 1, 1, 1)
+  elseif deal.vendor then
+    GameTooltip:AddDoubleLine(L.COL_MIN, Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine(L.COL_VENDORS, Util.Money(deal.vendor), 0.6, 0.8, 1, 1, 1, 1)
+  else
+    if deal.min or deal.buy then
+      GameTooltip:AddDoubleLine(L.COL_MIN, Util.Money(deal.min or deal.buy), 0.6, 0.8, 1, 1, 1, 1)
+    end
+    if deal.avg then
+      GameTooltip:AddDoubleLine(L.COL_AVG, Util.Money(deal.avg), 0.6, 0.8, 1, 1, 1, 1)
+    end
+    if deal.max then
+      GameTooltip:AddDoubleLine(L.COL_MAX, Util.Money(deal.max), 0.6, 0.8, 1, 1, 1, 1)
+    end
+  end
+
+  if deal.profit then
+    GameTooltip:AddDoubleLine(L.COL_PROFIT, "|cff00ff00" .. Util.Money(deal.profit) .. "|r", 1, 1, 1, 0, 1, 0)
+  end
+  if deal.roi then
+    local color = deal.roi >= 50 and "|cff00ff00" or (deal.roi >= 20 and "|cffffff00" or "|cffff8800")
+    GameTooltip:AddDoubleLine(L.COL_ROI, color .. string.format("%.0f%%", deal.roi) .. "|r", 1, 1, 1, 1, 1, 1)
+  end
+  if deal.count then
+    GameTooltip:AddDoubleLine(L.COL_DEALS, tostring(deal.count), 0.6, 0.8, 1, 1, 1, 1)
+  end
+  if deal.hub then
+    GameTooltip:AddDoubleLine("Хаб", hubName(deal.hub), 0.6, 0.8, 1, 1, 1, 1)
+  end
+
+  GameTooltip:AddLine(" ", nil, nil, nil, true)
+  GameTooltip:AddLine(L.AUTOSELL_NOTE, 0.6, 0.6, 0.6, true)
+  GameTooltip:Show()
+end
+
+--------------------------------------------------------------------------------
+-- Item tooltip enrichment
+--------------------------------------------------------------------------------
+local function bestEntry(itemID)
+  return MarketBrain.Scanner.Items[itemID]
+end
+
+local function appendDealLines(tooltip, itemID)
+  if not MarketBrain.Config.Get("tooltips") then return end
+  local entry = bestEntry(itemID)
+  if not entry or not entry.hubs then return end
+
+  local o, b = entry.hubs.ORGRIMMAR, entry.hubs.BOOTY_BAY
+  local lines = {}
+
+  -- current min prices per hub
+  local shown = false
+  for _, pair in ipairs({ { s = o, n = L.HUB_ORGRIMMAR }, { s = b, n = L.HUB_BUHTA } }) do
+    if pair.s and pair.s.min then
+      table.insert(lines, string.format("%s: |cffffffff%s|r (%d лотов)", pair.n, Util.Money(pair.s.min, true), pair.s.count or 0))
+      shown = true
+    end
+  end
+
+  -- arbitrage hint
+  if o and b and o.min and b.min and o.min ~= b.min then
+    local cheap, exp = (o.min < b.min) and { s = o, n = L.HUB_ORGRIMMAR } or { s = b, n = L.HUB_BUHTA },
+                       (o.min < b.min) and { s = b, n = L.HUB_BUHTA } or { s = o, n = L.HUB_ORGRIMMAR }
+    local spread = math.abs(o.min - b.min)
+    if spread >= (MarketBrain.Config.Get("minProfitPerUnit") or 500) then
+      table.insert(lines, string.format("|cffffa500Арбитраж: купить в %s -> продать в %s (+%s)|r",
+        cheap.n, exp.n, Util.Money(spread, true)))
+    end
+  end
+
+  -- vendor flip hint
+  if MarketBrain.Config.Get("includeVendor") and MarketBrain.VendorCache then
+    local vSell = MarketBrain.VendorCache.SellPrice(itemID)
+    local ahMin = math.min((o and o.min) or math.huge, (b and b.min) or math.huge)
+    if vSell and vSell > 0 and ahMin < math.huge and ahMin < vSell then
+      table.insert(lines, string.format("|cff00ff00Вендор платит %s -> профит %s/шт|r",
+        Util.Money(vSell, true), Util.Money(vSell - ahMin, true)))
+    end
+  end
+
+  -- watchlist marker
+  if MarketBrain.Watchlist.Contains(itemID) then
+    table.insert(lines, "|cff33ccff★ В списке слежения|r")
+  end
+
+  if #lines > 0 then
+    tooltip:AddLine(" ")
+    tooltip:AddLine("|cff33ccffMarketBrain|r", 0.4, 0.8, 1)
+    for _, line in ipairs(lines) do
+      tooltip:AddLine(line, 1, 1, 1, true)
+    end
+    tooltip:Show()
+  end
+  return shown
+end
+
+local hooked = false
+local mbTipHook = CreateFrame("Frame")
+mbTipHook:RegisterEvent("ADDON_LOADED")
+mbTipHook:SetScript("OnEvent", function(self, event, addonName)
+  if addonName ~= "MarketBrain" or hooked then return end
+  hooked = true
+
+  local origSetHyperlink = GameTooltip.SetHyperlink
+  GameTooltip.SetHyperlink = function(self, hyperlink, ...)
+    local result = origSetHyperlink(self, hyperlink, ...)
+    local itemID = Util.ItemIDFromLink(hyperlink)
+    if itemID then
+      local ok, err = pcall(appendDealLines, self, itemID)
+      if not ok then Util.Error("tooltip: " .. tostring(err)) end
+    end
+    return result
+  end
+
+  -- also cover SetItem / bag hover paths that don't go via SetHyperlink
+  local origSetItem = GameTooltip.SetItem
+  if origSetItem then
+    GameTooltip.SetItem = function(self, action, id, ...)
+      local result = origSetItem(self, action, id, ...)
+      local link = self:GetItem()
+      local itemID = link and Util.ItemIDFromLink(link)
+      if itemID then
+        pcall(appendDealLines, self, itemID)
+      end
+      return result
+    end
+  end
+end)
+
+return Tooltips

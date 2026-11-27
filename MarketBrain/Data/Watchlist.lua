@@ -37,7 +37,7 @@ function Watchlist.Contains(itemID)
 end
 
 function Watchlist.FindByName(query)
-  query = (query or ""):lower():trim and query:lower():trim() or (query or ""):lower()
+  query = (query or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
   if query == "" then return nil end
   -- search cached item database via Auctionator's DB keys is not exposed; use
   -- GetItemInfo on candidates from our own scan cache instead.

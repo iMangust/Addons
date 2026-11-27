@@ -31,6 +31,17 @@ local function netFlip(buy, sell)
   return profit
 end
 
+-- Auctionator's database is realm-wide; on WoW Forever the two AH hubs share it.
+-- When our own scanner has no fresh data for an item, treat the last known
+-- minimum as a fair-value baseline so vendor flips / cheap listings still show.
+local function fallbackFair(entry)
+  local best = nil
+  for _, s in pairs(entry.hubs or {}) do
+    if s.min and s.min > 0 and (not best or s.min < best) then best = s.min end
+  end
+  return best
+end
+
 local function roiPct(profit, cost)
   if not profit or not cost or cost <= 0 then return 0 end
   return profit / cost * 100
@@ -149,13 +160,16 @@ function Engine.Analyze()
 
       ------------------------------------------------------------------
       -- 4) VENDOR FLIP: AH min below vendor sell price
+      --    Uses last-known data even if slightly stale, since vendor prices
+      --    never change and the AH minimum is a hard "you could buy it now"
+      --    signal from the most recent scan of either hub.
       ------------------------------------------------------------------
       if ConfigVal("includeVendor") then
         local vSell = MarketBrain.VendorCache and MarketBrain.VendorCache.SellPrice(itemID)
         if vSell and vSell > 0 then
           for _, pair in ipairs({ { h = "ORGRIMMAR", s = o }, { h = "BOOTY_BAY", s = b } }) do
             local stats = pair.s
-            if stats and freshEnough(stats) and stats.min and stats.min < vSell then
+            if stats and stats.min and stats.min > 0 and stats.min < vSell then
               -- no AH deposit when selling to vendor; pure margin
               local profit = vSell - stats.min
               local roi = roiPct(profit, stats.min)

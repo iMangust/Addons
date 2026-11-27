@@ -405,19 +405,51 @@ function MarketBrain.UI.RowClicked(deal)
   if not link then
     link = select(2, C_Item.GetItemInfo(deal.id))
   end
-  if link then
-    -- Try to feed Auctionator's shopping search box
-    local searchBox = _G.AuctionatorShoppingSearchBoxEditBox
-      or (_G.AuctionatorFrame and AuctionatorFrame.shoppingSearchBox)
-    if searchBox and searchBox.SetText then
-      searchBox:SetText(link)
-      if searchBox.SetFocus then searchBox:SetFocus() end
-      Util.Message(L.COPY_LINK)
-    else
-      SetClipboardText(link)
-      Util.Message(L.COPY_LINK)
+  if not link then
+    Util.Error("Не удалось получить ссылку на предмет.")
+    return
+  end
+
+  -- Preferred path: Auctionator's public API — open its Buy tab with this item.
+  local opened = false
+  if _G.Auctionator and Auctionator.API and Auctionator.API.v1 then
+    pcall(function()
+      if Auctionator.API.v1.MultiSearchExact then
+        Auctionator.API.v1.MultiSearchExact("MarketBrain", { link })
+        opened = true
+      end
+    end)
+    if not opened and Auctionator.API.v1.SearchForItemLinkByItemID then
+      pcall(function()
+        Auctionator.API.v1.SearchForItemLinkByItemID("MarketBrain", deal.id)
+        opened = true
+      end)
     end
   end
+
+  if opened then
+    Util.Message(L.COPY_LINK)
+    return
+  end
+
+  -- Fallback: try to find the shopping search edit box of the open AH UI
+  local candidates = {
+    "AuctionatorShoppingAltSearchEditBox",
+    "Auctionator_Shop_search_text",
+    "AUCTORSHP0SEARCH",
+  }
+  for _, name in ipairs(candidates) do
+    local box = _G[name]
+    if box and box.SetText then
+      box:SetText(link)
+      if box.SetFocus then box:SetFocus() end
+      Util.Message(L.COPY_LINK)
+      return
+    end
+  end
+
+  SetClipboardText(link)
+  Util.Message(L.COPY_LINK)
 end
 
 --------------------------------------------------------------------------------
@@ -495,45 +527,6 @@ function MarketBrain.UI.ToggleSettings()
 end
 
 --------------------------------------------------------------------------------
--- Slash command /mb
+-- NOTE: the /mb slash command lives in Core/Init.lua (loaded after this file),
+-- so there is exactly one SlashCmdList handler for the addon.
 --------------------------------------------------------------------------------
-SLASH_MARKETBRAIN1 = "/mb"
-SLASH_MARKETBRAIN2 = "/marketbrain"
-SlashCmdList["MARKETBRAIN"] = function(input)
-  input = (input or ""):trim():lower()
-  local arg = input:match("^(%S+)") or ""
-  local rest = (input:gsub("^%S+%s*", ""))
-
-  if arg == "scan" then
-    MarketBrain.Scanner.StartFullScan()
-  elseif arg == "buy" or arg == "quick" then
-    MarketBrain.Scanner.StartFullScan(MarketBrain.Events.CurrentHub())
-  elseif arg == "top" or arg == "open" or arg == "" then
-    MarketBrain.UI.Toggle()
-  elseif arg == "analyze" then
-    MarketBrain.Engine.Analyze()
-    MarketBrain.UI.UpdateStatus()
-  elseif arg == "watch" then
-    local found = MarketBrain.Watchlist.FindByName(rest)
-    if found then
-      MarketBrain.Watchlist.Add(found.id, found.name, found.icon)
-      Util.Message((L.WATCH_ADDED):format(found.name))
-    else
-      Util.Error("Предмет не найден в кэше скана: " .. rest)
-    end
-  elseif arg == "unwatch" then
-    local found = MarketBrain.Watchlist.FindByName(rest)
-    if found and MarketBrain.Watchlist.Remove(found.id) then
-      Util.Message((L.WATCH_REMOVED):format(found.name))
-    else
-      Util.Error("Не найдено в списке слежения: " .. rest)
-    end
-  elseif arg == "config" then
-    MarketBrain.UI.ToggleSettings()
-  elseif arg == "clear" then
-    MarketBrain.Scanner.Reset()
-    Util.Message("Кэш скана очищен.")
-  else
-    print(L.COMMANDS_HELP)
-  end
-end
