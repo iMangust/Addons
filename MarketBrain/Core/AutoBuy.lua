@@ -90,6 +90,7 @@ end
 -- cheapest unit-price lot with buyout <= maxUnit. Reuses Scanner field indexes.
 --------------------------------------------------------------------------------
 local lookupFrame, lookupCb, lookupState
+local HandleLookupPage -- defined below; referenced by the OnEvent/poll callbacks
 
 local function ListFieldIndexes()
   local A = _G.Auctionator
@@ -103,7 +104,8 @@ end
 local function FinishLookup(found)
   local cb = lookupCb
   lookupCb = nil
-  if lookupFrame then lookupFrame:UnregisterEvent("AUCTION_ITEM_LIST_UPDATE") end
+  if lookupFrame then MarketBrain.AHCompat.Unregister(lookupFrame) end
+  MarketBrain.AHCompat.CancelWait()
   lookupState = nil
   if cb then cb(found) end
 end
@@ -135,33 +137,49 @@ function AutoBuy.FindBestLot(name, maxUnit, cb)
   if lookupCb then cb(nil, "busy") return end
   lookupCb = cb
   lookupState = maxUnit
+  if not lookupFrame then
+    lookupFrame = CreateFrame("Frame")
+    lookupFrame:SetScript("OnEvent", function(self, event)
+      if event ~= MarketBrain.AHCompat.EventName or not lookupCb then return end
+      MarketBrain.AHCompat.Unregister(self)
+      HandleLookupPage()
+    end)
+  end
   lookupFrame.page = 0
   lookupFrame.name = name or ""
-  QueryAuctionItems(name or "", nil, nil, 0, nil, nil, false, 0, nil, true, nil)
-  lookupFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+  local ok = pcall(QueryAuctionItems, name or "", nil, nil, 0, nil, nil, false, 0, nil, true, nil)
+  if not ok then FinishLookup(nil) return end
+  if MarketBrain.AHCompat.HasEvent() then
+    MarketBrain.AHCompat.Register(lookupFrame)
+  else
+    -- WoW Forever client without the list-update event: poll for results.
+    MarketBrain.AHCompat.WaitForUpdate(HandleLookupPage, 4)
+  end
 end
 
-if not lookupFrame then
-  lookupFrame = CreateFrame("Frame")
-  lookupFrame:SetScript("OnEvent", function(self, event)
-    if event ~= "AUCTION_ITEM_LIST_UPDATE" or not lookupCb then return end
-    self:UnregisterEvent(event)
-    local best = EvaluateList(lookupState)
-    if best then
-      FinishLookup(best)
+-- One lookup step: evaluate current list view; if no hit, advance a page.
+HandleLookupPage = function()
+  if not lookupCb then return end
+  local best = EvaluateList(lookupState)
+  if best then
+    FinishLookup(best)
+  else
+    local page = (lookupFrame and lookupFrame.page or 0) + 1
+    if lookupFrame then lookupFrame.page = page end
+    if page >= 10 then
+      if lookupFrame then lookupFrame.page = 0 end
+      FinishLookup(nil)
     else
-      -- try next pages until empty / capped
-      local page = (self.page or 0) + 1
-      self.page = page
-      if page >= 10 then
-        self.page = 0
-        FinishLookup(nil)
+      local ok = pcall(QueryAuctionItems,
+        (lookupFrame and lookupFrame.name) or "", nil, nil, page * 15, nil, nil, false, 0, nil, true, nil)
+      if not ok then FinishLookup(nil) return end
+      if MarketBrain.AHCompat.HasEvent() then
+        MarketBrain.AHCompat.Register(lookupFrame)
       else
-        QueryAuctionItems(self.name, nil, nil, page * 15, nil, nil, false, 0, nil, true, nil)
-        self:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+        MarketBrain.AHCompat.WaitForUpdate(HandleLookupPage, 4)
       end
     end
-  end)
+  end
 end
 
 --------------------------------------------------------------------------------

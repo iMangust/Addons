@@ -106,7 +106,8 @@ local scanState = nil
 
 local function FinishScan(success, reason)
   Scanner.Scanning = false
-  scanFrame:UnregisterEvent("AUCTION_ITEM_LIST_UPDATE")
+  MarketBrain.AHCompat.Unregister(scanFrame)
+  MarketBrain.AHCompat.CancelWait()
   scanFrame:UnregisterEvent("AUCTION_HOUSE_CLOSED")
   local totalLots = 0
   for _, e in pairs(Scanner.Items) do
@@ -116,12 +117,10 @@ local function FinishScan(success, reason)
   scanState = nil
 end
 
-scanFrame:SetScript("OnEvent", function(self, event, ...)
-  if event == "AUCTION_HOUSE_CLOSED" then
-    FinishScan(false, "AH_CLOSED")
-    return
-  end
-  if event ~= "AUCTION_ITEM_LIST_UPDATE" then return end
+-- Core of one page-step: process current list view and advance or finish.
+-- Shared between the event-driven path and the OnUpdate-polling fallback
+-- (WoW Forever's client may not have AUCTION_ITEM_LIST_UPDATE at all).
+local function HandlePageArrived()
   if not scanState then return end
 
   local n = GetNumAuctionItems("list") or 0
@@ -138,8 +137,23 @@ scanFrame:SetScript("OnEvent", function(self, event, ...)
   else
     -- request next page by offset
     scanState.offset = scanState.offset + scanState.perPage
-    QueryAuctionItems("", nil, nil, scanState.offset, nil, nil, true, false, nil)
+    local ok = pcall(QueryAuctionItems, "", nil, nil, scanState.offset, nil, nil, true, false, nil)
+    if not ok then FinishScan(false, "QUERY_FAILED") return end
+    -- If the client has no list-update event, drive the next step by polling.
+    if not MarketBrain.AHCompat.HasEvent() then
+      MarketBrain.AHCompat.WaitForUpdate(HandlePageArrived, 4)
+    end
   end
+end
+
+scanFrame:SetScript("OnEvent", function(self, event, ...)
+  if event == "AUCTION_HOUSE_CLOSED" then
+    MarketBrain.AHCompat.CancelWait()
+    FinishScan(false, "AH_CLOSED")
+    return
+  end
+  if event ~= MarketBrain.AHCompat.EventName then return end
+  HandlePageArrived()
 end)
 
 -- expectedSteps: legacy AH returns up to MaxResultsPerPage (50) lots per query;
@@ -171,19 +185,27 @@ function Scanner.StartFullScan(hubOverride)
     maxPages = math.ceil(MAX_LOTS_PER_SCAN / perPage),
   }
 
-  scanFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
   scanFrame:RegisterEvent("AUCTION_HOUSE_CLOSED")
+  MarketBrain.AHCompat.Register(scanFrame)
 
   -- First page (replicate query, same call shape Auctionator uses)
-  QueryAuctionItems("", nil, nil, 0, nil, nil, true, false, nil)
+  local ok = pcall(QueryAuctionItems, "", nil, nil, 0, nil, nil, true, false, nil)
+  if not ok then FinishScan(false, "QUERY_FAILED") return end
+
+  -- Event-driven clients wait for AUCTION_ITEM_LIST_UPDATE; WoW Forever's
+  -- vanilla-style client may lack it -> fall back to OnUpdate polling.
+  if not MarketBrain.AHCompat.HasEvent() then
+    MarketBrain.AHCompat.WaitForUpdate(HandlePageArrived, 4)
+  end
 end
 
 --------------------------------------------------------------------------------
 -- Passive capture from Auctionator scans
 --------------------------------------------------------------------------------
 local passiveFrame = CreateFrame("Frame")
-passiveFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
-passiveFrame:SetScript("OnEvent", function()
+MarketBrain.AHCompat.Register(passiveFrame)
+
+local function PassiveCapture()
   if Scanner.Scanning then return end -- active scan handles itself
   if not MarketBrain.Events.IsAHOpen() then return end
   local hub = MarketBrain.Events.CurrentHub()
@@ -192,7 +214,22 @@ passiveFrame:SetScript("OnEvent", function()
     ProcessListView(hub)
     Scanner.LastPassive = time()
   end
+end
+
+passiveFrame:SetScript("OnEvent", function(self, event)
+  if event == MarketBrain.AHCompat.EventName then PassiveCapture() end
 end)
+
+-- No-event clients: sample the list view periodically while the AH is open.
+if not MarketBrain.AHCompat.HasEvent() then
+  local acc = 0
+  passiveFrame:SetScript("OnUpdate", function(self, elapsed)
+    acc = acc + elapsed
+    if acc < 1 then return end
+    acc = 0
+    PassiveCapture()
+  end)
+end
 
 -- Merge Auctionator's price database (single-hub prices it already computed)
 -- as a fallback baseline for items we never saw ourselves.

@@ -17,6 +17,7 @@ Embeds.xml
 Core\Util.lua
 Core\Config.lua
 Core\Events.lua
+Core\AHCompat.lua
 Data\Watchlist.lua
 Scan\Scanner.lua
 Scan\VendorCache.lua
