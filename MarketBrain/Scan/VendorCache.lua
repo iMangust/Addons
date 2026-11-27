@@ -201,7 +201,7 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("MERCHANT_SHOW")
 frame:SetScript("OnEvent", function()
   -- small delay so merchant item links resolve
-  C_Timer.After(0.5, function()
+  MarketBrain.AHCompat.After(0.5, function()
     local n = VendorCache.CaptureMerchant()
     if n and n > 0 then
       MarketBrain.Util.Message(("Затронировано предметов у торговца: %d"):format(n))

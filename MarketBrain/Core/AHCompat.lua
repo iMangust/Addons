@@ -98,11 +98,107 @@ end
 
 local RESOLVE_MAX_TRIES = 30 -- ~1s per try -> up to 30s grace for load order
 
+-- WoW Forever (vanilla-based client, API rev ~1.13.x): the classic auction
+-- functions are plain globals there. Some taint-hardened builds hide them from
+-- addons, but Auctionator's LegacyAH / Scan cycle re-exposes helpers on its own
+-- tables. Search every plausible location so resolution never returns nil while
+-- a working AH exists.
+local EXTRA_TABLES = {}
+local function AddSearchTable(t)
+  if type(t) == "table" then EXTRA_TABLES[#EXTRA_TABLES+1] = t end
+end
+
 local function FindGlobalFunc(name)
   if type(_G[name]) == "function" then return _G[name] end
-  local t = _G.Auctionator
-  if t and type(t[name]) == "function" then return t[name] end
+  local A = _G.Auctionator
+  if type(A) == "table" then
+    if type(A[name]) == "function" then return A[name] end
+    if type(A.LegacyAH) == "table" and type(A.LegacyAH[name]) == "function" then
+      return A.LegacyAH[name]
+    end
+    if type(A.API) == "table" and type(A.API.vendor) == "table"
+       and type(A.API.vendor.LegacyAH) == "table"
+       and type(A.API.vendor.LegacyAH[name]) == "function" then
+      return A.API.vendor.LegacyAH[name]
+    end
+  end
+  for i = 1, #EXTRA_TABLES do
+    local t = EXTRA_TABLES[i]
+    if type(t[name]) == "function" then return t[name] end
+  end
   return nil
+end
+
+-- Late registration hook: other MarketBrain modules (e.g. Init after probing
+-- Auctionator's internals) can add more tables to search.
+function AHCompat.AddSearchTable(t) AddSearchTable(t) end
+
+--------------------------------------------------------------------------------
+-- C_Timer compatibility: WoW Forever is vanilla-based (API rev 1.13.x) and does
+-- NOT have the C_Timer namespace (added in Retail 9.0). Calling C_Timer.* there
+-- crashes with "attempt to call a nil value". These wrappers use C_Timer when
+-- present, otherwise fall back to hidden OnUpdate driver frames.
+--------------------------------------------------------------------------------
+local timerDriver = CreateFrame("Frame")
+timerDriver:Hide()
+timerDriver.tasks = {}
+
+local function DriverUpdate(self, elapsed)
+  local tasks = self.tasks
+  local hasAny = false
+  for i = #tasks, 1, -1 do
+    local t = tasks[i]
+    if t.cancelled then
+      table.remove(tasks, i)
+    else
+      t.remain = t.remain - elapsed
+      if t.remain <= 0 then
+        if t.repeats then
+          -- carry over the overshoot so long intervals stay accurate
+          t.remain = t.remain + t.interval
+          hasAny = true
+        else
+          table.remove(tasks, i)
+        end
+        local ok, err = pcall(t.fn)
+        if not ok then print("|cffff5555MarketBrain timer error:|r " .. tostring(err)) end
+      else
+        hasAny = true
+      end
+    end
+  end
+  if not hasAny then self:Hide() end
+end
+timerDriver:SetScript("OnUpdate", DriverUpdate)
+
+local function Schedule(delaySec, fn, repeats)
+  local task = { remain = delaySec, fn = fn, repeats = repeats, interval = delaySec, cancelled = false }
+  table.insert(timerDriver.tasks, task)
+  timerDriver:Show()
+  return {
+    Cancel = function(self) self.task.cancelled = true end,
+    task = task,
+  }
+end
+
+-- one-shot; returns handle (Cancel supported for symmetry)
+function AHCompat.After(delaySec, fn)
+  if type(fn) ~= "function" then return nil end
+  if type(C_Timer) == "table" and C_Timer.After then
+    local ok = pcall(C_Timer.After, delaySec, fn)
+    if ok then return nil end
+  end
+  return Schedule(delaySec, fn, false)
+end
+
+-- repeating ticker; returns handle with :Cancel()
+function AHCompat.NewTicker(intervalSec, fn)
+  if type(fn) ~= "function" then return nil end
+  if type(C_Timer) == "table" and C_Timer.NewTicker then
+    local ok, handle = pcall(C_Timer.NewTicker, intervalSec, fn)
+    if ok and handle then return handle end
+  end
+  return Schedule(math.max(intervalSec or 1, 0.1), fn, true)
 end
 
 local function ResolveOnce()

@@ -46,7 +46,7 @@ function Auto.Start()
   Auto.Active = true
   local interval = math.max(cfg("autoInterval") or 15, 5) * 60
 
-  Auto.Timer = C_Timer.NewTicker(interval, function()
+  Auto.Timer = MarketBrain.AHCompat.NewTicker(interval, function()
     Auto.Tick()
   end)
   Util.Message(("Авто-режим включён: обновление каждые %d мин. Авто-размещение: %s")

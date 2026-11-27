@@ -123,7 +123,7 @@ local function OnAuctionatorScanComplete()
     -- debounce: several events can fire in quick succession
     if not pendingAutoAnalyze then
       pendingAutoAnalyze = true
-      C_Timer.After(2, function()
+      MarketBrain.AHCompat.After(2, function()
         pendingAutoAnalyze = false
         MarketBrain.Engine.Analyze()
         if MarketBrain.UI.UpdateStatus then MarketBrain.UI.UpdateStatus() end
@@ -376,7 +376,7 @@ local function hookTick()
   local ok, registered = pcall(Init.RegisterAuctionatorHooks)
   if ok and registered then stopHookTicker() end
 end
-hookTicker = C_Timer.NewTicker(2, hookTick)
+hookTicker = MarketBrain.AHCompat.NewTicker(2, hookTick)
 if not hookTicker then
   -- Fallback for clients without C_Timer tickers: OnUpdate-based polling frame
   local elapsed = 0
