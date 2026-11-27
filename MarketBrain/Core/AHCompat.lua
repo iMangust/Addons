@@ -85,6 +85,92 @@ function AHCompat.Unregister(frame)
 end
 
 -- Does this client support the event-based flow at all?
+--------------------------------------------------------------------------------
+-- Auction API resolution (WoW Forever quirks)
+--
+-- On some WoW Forever client builds the classic auction functions
+-- (GetNumAuctionItems / GetAuctionItemInfo / GetAuctionItemLink /
+--  QueryAuctionItems) are NOT plain globals: they live on a private table or
+-- are provided only by Auctionator's LegacyAH layer. Calling them directly as
+-- globals crashes with "attempt to call a nil value". We resolve the real
+-- function references once, lazily, and expose safe wrappers.
+--------------------------------------------------------------------------------
+
+local RESOLVE_MAX_TRIES = 30 -- ~1s per try -> up to 30s grace for load order
+
+local function FindGlobalFunc(name)
+  if type(_G[name]) == "function" then return _G[name] end
+  local t = _G.Auctionator
+  if t and type(t[name]) == "function" then return t[name] end
+  return nil
+end
+
+local function ResolveOnce()
+  AHCompat.GetNumAuctionItems   = FindGlobalFunc("GetNumAuctionItems")
+  AHCompat.GetAuctionItemInfo   = FindGlobalFunc("GetAuctionItemInfo")
+  AHCompat.GetAuctionItemLink   = FindGlobalFunc("GetAuctionItemLink")
+  AHCompat.QueryAuctionItems    = FindGlobalFunc("QueryAuctionItems")
+  return AHCompat.GetNumAuctionItems and AHCompat.QueryAuctionItems
+end
+
+AHCompat.APIReady = false
+
+local resolveFrame = CreateFrame("Frame")
+resolveFrame:Hide()
+local tries = 0
+resolveFrame:SetScript("OnUpdate", function(self, elapsed)
+  self.elapsed = (self.elapsed or 0) + elapsed
+  if self.elapsed < 1 then return end
+  self.elapsed = 0
+  tries = tries + 1
+  if ResolveOnce() then
+    AHCompat.APIReady = true
+    self:Hide()
+  elseif tries >= RESOLVE_MAX_TRIES then
+    self:Hide()
+  end
+end)
+
+function AHCompat.InitAPI()
+  if AHCompat.APIReady then return true end
+  if not ResolveOnce() then
+    tries = 0
+    resolveFrame:Show()
+    return false
+  end
+  AHCompat.APIReady = true
+  return true
+end
+
+-- Safe wrappers -------------------------------------------------------------
+
+function AHCompat.NumAuctions(view)
+  if not AHCompat.APIReady and not AHCompat.InitAPI() then return 0 end
+  local ok, n = pcall(AHCompat.GetNumAuctionItems, view)
+  return (ok and tonumber(n)) or 0
+end
+
+function AHCompat.AuctionInfo(view, index)
+  if not AHCompat.APIReady then return nil end
+  local ok, results = pcall(function()
+    return { AHCompat.GetAuctionItemInfo(view, index) }
+  end)
+  if ok and results and #results > 0 then return results end
+  return nil
+end
+
+function AHCompat.AuctionLink(view, index)
+  if not AHCompat.APIReady then return nil end
+  local ok, link = pcall(AHCompat.GetAuctionItemLink, view, index)
+  return (ok and link) or nil
+end
+
+function AHCompat.Query(...)
+  if not AHCompat.APIReady and not AHCompat.InitAPI() then return false end
+  local ok = pcall(AHCompat.QueryAuctionItems, ...)
+  return ok
+end
+
 function AHCompat.HasEvent()
   Resolve()
   return AHCompat.EventName ~= nil
@@ -109,7 +195,7 @@ local function GetPoller()
     if self.elapsed < 0.25 then return end -- sample 4x/sec max
     self.elapsed = 0
     self.timeout = self.timeout - 0.25
-    local n = (GetNumAuctionItems and GetNumAuctionItems("list")) or 0
+    local n = AHCompat.NumAuctions("list")
     if n == self.lastCount then
       self.stableTicks = self.stableTicks + 1
     else

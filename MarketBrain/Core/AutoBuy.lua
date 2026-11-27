@@ -111,12 +111,13 @@ local function FinishLookup(found)
 end
 
 local function EvaluateList(maxUnit)
-  local n = GetNumAuctionItems("list")
+  local n = MarketBrain.AHCompat.NumAuctions("list")
   if not n or n == 0 then return nil end
   local iQty, iBuyout, iItemID, iRemaining = ListFieldIndexes()
   local best = nil
   for i = 1, n do
-    local info = { GetAuctionItemInfo("list", i) }
+    local info = MarketBrain.AHCompat.AuctionInfo("list", i)
+    if not info then break end
     local itemID = info[iItemID]
     local buyout = info[iBuyout]
     if itemID and buyout and buyout > 0 then
@@ -124,7 +125,7 @@ local function EvaluateList(maxUnit)
       local unit = math.floor(buyout / qty)
       if unit <= maxUnit and (not best or unit < best.unit) then
         best = { index = i, unit = unit, buyout = buyout, qty = qty,
-                 remaining = info[iRemaining], link = GetAuctionItemLink("list", i) }
+                 remaining = info[iRemaining], link = MarketBrain.AHCompat.AuctionLink("list", i) }
       end
     end
   end
@@ -147,7 +148,7 @@ function AutoBuy.FindBestLot(name, maxUnit, cb)
   end
   lookupFrame.page = 0
   lookupFrame.name = name or ""
-  local ok = pcall(QueryAuctionItems, name or "", nil, nil, 0, nil, nil, false, 0, nil, true, nil)
+  local ok = MarketBrain.AHCompat.Query(name or "", nil, nil, 0, nil, nil, false, 0, nil, true, nil)
   if not ok then FinishLookup(nil) return end
   if MarketBrain.AHCompat.HasEvent() then
     MarketBrain.AHCompat.Register(lookupFrame)
@@ -170,7 +171,7 @@ HandleLookupPage = function()
       if lookupFrame then lookupFrame.page = 0 end
       FinishLookup(nil)
     else
-      local ok = pcall(QueryAuctionItems,
+      local ok = MarketBrain.AHCompat.Query(
         (lookupFrame and lookupFrame.name) or "", nil, nil, page * 15, nil, nil, false, 0, nil, true, nil)
       if not ok then FinishLookup(nil) return end
       if MarketBrain.AHCompat.HasEvent() then

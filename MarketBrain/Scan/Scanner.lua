@@ -74,15 +74,16 @@ local function ListFieldIndexes()
 end
 
 local function ProcessListView(hubKey)
-  local n = GetNumAuctionItems("list")
-  if not n or n == 0 then return 0 end
+  local n = MarketBrain.AHCompat.NumAuctions("list")
+  if n == 0 then return 0 end
   local iQty, iBuyout, iItemID, iRemaining = ListFieldIndexes()
   local processed = 0
   local limit = math.min(n, MAX_LOTS_PER_SCAN)
   for i = 1, limit do
-    local info = { GetAuctionItemInfo("list", i) }
+    local info = MarketBrain.AHCompat.AuctionInfo("list", i)
+    if not info then break end
     if info[iItemID] ~= nil then -- skip unready rows (owner still loading)
-      local link = GetAuctionItemLink("list", i)
+      local link = MarketBrain.AHCompat.AuctionLink("list", i)
       local stackSize = info[iQty]
       local buyout = info[iBuyout]
       -- Legacy "list" view has no separate Available column; Auctionator uses
@@ -124,7 +125,7 @@ end
 local function HandlePageArrived()
   if not scanState then return end
 
-  local n = GetNumAuctionItems("list") or 0
+  local n = MarketBrain.AHCompat.NumAuctions("list")
   scanState.processed = scanState.processed + ProcessListView(scanState.hub)
   scanState.attempts = scanState.attempts + 1
 
@@ -138,7 +139,7 @@ local function HandlePageArrived()
   else
     -- request next page by offset
     scanState.offset = scanState.offset + scanState.perPage
-    local ok = pcall(QueryAuctionItems, "", nil, nil, scanState.offset, nil, nil, true, false, nil)
+    local ok = MarketBrain.AHCompat.Query("", nil, nil, scanState.offset, nil, nil, true, false, nil)
     if not ok then FinishScan(false, "QUERY_FAILED") return end
     -- If the client has no list-update event, drive the next step by polling.
     if not MarketBrain.AHCompat.HasEvent() then
@@ -190,7 +191,7 @@ function Scanner.StartFullScan(hubOverride)
   MarketBrain.AHCompat.Register(scanFrame)
 
   -- First page (replicate query, same call shape Auctionator uses)
-  local ok = pcall(QueryAuctionItems, "", nil, nil, 0, nil, nil, true, false, nil)
+  local ok = MarketBrain.AHCompat.Query("", nil, nil, 0, nil, nil, true, false, nil)
   if not ok then FinishScan(false, "QUERY_FAILED") return end
 
   -- Event-driven clients wait for AUCTION_ITEM_LIST_UPDATE; WoW Forever's
@@ -210,7 +211,7 @@ local function PassiveCapture()
   if Scanner.Scanning then return end -- active scan handles itself
   if not MarketBrain.Events.IsAHOpen() then return end
   local hub = MarketBrain.Events.CurrentHub()
-  local n = GetNumAuctionItems("list") or 0
+  local n = MarketBrain.AHCompat.NumAuctions("list")
   if n > 0 then
     ProcessListView(hub)
     Scanner.LastPassive = time()
