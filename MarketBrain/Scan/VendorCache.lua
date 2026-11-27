@@ -127,9 +127,10 @@ end
 function VendorCache.GetOrCreate(itemID, link)
   local e = VendorCache.Items[itemID]
   if not e then
-    local name, _, quality, _, _, icon
+    local name, quality, icon
     if MarketBrain.Util and MarketBrain.Util.ItemInfoInstantSafe then
-      name, _, quality, _, _, icon = MarketBrain.Util.ItemInfoInstantSafe(itemID)
+      -- wrapper returns: itemID, name, type, quality, equipLoc, icon, classID, subClassID
+      _, name, _, quality, _, icon = MarketBrain.Util.ItemInfoInstantSafe(itemID)
     end
     e = { id = itemID, name = name or MarketBrain.Util.NameFromLink(link), quality = quality or 0, icon = icon }
     VendorCache.Items[itemID] = e

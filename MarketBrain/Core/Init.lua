@@ -16,12 +16,11 @@ Init.Ready = false
 -- After every Auctionator scan we refresh the "other hub" baseline prices from
 -- AUCTIONATOR_PRICE_DATABASE and re-run the analysis if autoAnalyze is on.
 --------------------------------------------------------------------------------
--- WoW Forever ships an older API where C_Item may be absent — fall back safely.
+-- WoW Forever ships an older API where C_Item may be absent AND its
+-- GetItemInfoInstant rejects bare numeric IDs — delegate to the hardened
+-- wrapper in Util (pcall-guarded, cached, multi-API fallback chain).
 local function ItemInfoInstant(itemID)
-  if _G.C_Item and C_Item.GetItemInfoInstant then
-    return C_Item:GetItemInfoInstant(itemID)
-  end
-  return GetItemInfoInstant(itemID)
+  return MarketBrain.Util.ItemInfoInstantSafe(itemID)
 end
 
 -- Keys in AUCTIONATOR_PRICE_DATABASE are plain numeric itemIDs ("19019") or
@@ -83,8 +82,9 @@ function Init.SyncFromAuctionator()
     if itemID and price and price > 0 then
       local entry = MarketBrain.Scanner.Items[itemID]
       if not entry then
+        -- wrapper order: itemID, name, type, quality, equipLoc, icon, ...
         local info = { ItemInfoInstant(itemID) }
-        local name, quality, icon = info[1], info[3], info[10]
+        local name, quality, icon = info[2], info[4], info[6]
         if name then
           entry = { id = itemID, name = name, icon = icon, quality = quality or 0, hubs = {} }
           MarketBrain.Scanner.Items[itemID] = entry

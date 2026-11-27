@@ -30,8 +30,9 @@ local function RecordLot(hubKey, itemID, link, stackSize, buyout, available, rem
   if not itemID or itemID == 0 then return end
   local entry = Scanner.Items[itemID]
   if not entry then
-    local info = { MarketBrain.Util.ItemInfoInstantSafe(itemID) }
-    entry = { id = itemID, name = info[1], icon = info[10], quality = info[3] or 0, hubs = {} }
+    local info = { MarketBrain.Util.ItemInfoInstantSafe(itemID) or {} }
+    -- wrapper order: itemID, name, type, quality, equipLoc, icon, ...
+    entry = { id = itemID, name = info[2], icon = info[6], quality = info[4] or 0, hubs = {} }
     Scanner.Items[itemID] = entry
   end
   local stats = entry.hubs[hubKey]

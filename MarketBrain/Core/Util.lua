@@ -58,18 +58,77 @@ function Util.NameFromLink(link)
   return link:match("%[(.-)%]")
 end
 
--- Safe GetItemInfoInstant wrapper (C_Item may be absent on WoW Forever's API).
+-- Safe GetItemInfoInstant wrapper.
+-- WoW Forever quirks handled here:
+--  * C_Item may be absent entirely;
+--  * C_Item:GetItemInfoInstant rejects a bare numeric itemID
+--    ("bad argument #1 ... Usage: local itemID, itemType, ... = C_Item.GetItemInfoInstant(itemInfo)")
+--    -> prefer the global GetItemInfoInstant for numbers;
+--  * any call may throw -> pcall guards everywhere;
+--  * returns are cached so we never hammer the API with bad input repeatedly.
+local instantCache = {}
+
 function Util.ItemInfoInstantSafe(itemID)
-  if _G.C_Item and C_Item.GetItemInfoInstant then
-    return C_Item:GetItemInfoInstant(itemID)
+  if not itemID or itemID == 0 then return nil end
+  local key = tonumber(itemID)
+  if not key then
+    -- maybe a link was passed by mistake
+    key = Util.ItemIDFromLink(itemID)
+    if not key then return nil end
   end
-  return GetItemInfoInstant(itemID)
+  local cached = instantCache[key]
+  if cached then return unpack(cached) end
+
+  local results
+  -- 1) Global GetItemInfoInstant (works in TBC/WoW Forever with a plain ID)
+  if type(_G.GetItemInfoInstant) == "function" then
+    local ok, a, b, c, d, e, f, g = pcall(GetItemInfoInstant, key)
+    if ok and a then
+      results = { a, b, c, d, e, f, g }
+    end
+  end
+  -- 2) C_Item wrapper — only with an item LINK (numeric IDs are rejected there)
+  if not results and _G.C_Item and C_Item.CreateItemLink and C_Item.GetItemInfoInstant then
+    local link = select(2, pcall(function() return GetItemLink(key) end))
+    if type(link) == "string" then
+      local ok, a, b, c, d, e, f, g = pcall(C_Item.GetItemInfoInstant, C_Item:CreateItemLink(link))
+      if ok and a then results = { a, b, c, d, e, f, g } end
+    end
+  end
+  -- 3) Legacy fallback chain (name from tooltip-less GetItemInfo is unavailable; icon only)
+  if not results and type(_G.GetItemIcon) == "function" then
+    local ok, id, icon = pcall(GetItemIcon, key)
+    if ok and id then results = { id, nil, nil, nil, icon } end
+  end
+
+  if not results then return nil end
+  instantCache[key] = results
+  return unpack(results)
+end
+
+-- Single-value helpers built on the safe wrapper (nil-safe for callers).
+function Util.ItemQualitySafe(itemID)
+  local _, _, quality = Util.ItemInfoInstantSafe(itemID)
+  return quality or 0
+end
+
+function Util.ItemNameSafe(itemID)
+  local _, name = Util.ItemInfoInstantSafe(itemID)
+  if name then return name end
+  local n = select(2, pcall(function() return GetItemInfo(itemID) end))
+  return n
+end
+
+function Util.ItemIconSafe(itemID)
+  local _, _, _, _, icon = Util.ItemInfoInstantSafe(itemID)
+  return icon
 end
 
 function Util.QualityColor(link)
   local itemID = Util.ItemIDFromLink(link)
   if not itemID then return 1, 1, 1 end
-  local quality = select(3, Util.ItemInfoInstantSafe(itemID)) or 0
+  -- wrapper order: itemID, name, type, quality, ... -> quality is #4
+  local quality = select(4, Util.ItemInfoInstantSafe(itemID)) or 0
   local q = ITEM_QUALITY_COLORS[quality]
   if q then return q.r, q.g, q.b end
   return 1, 1, 1
