@@ -1,0 +1,138 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Frame name="MarketBrainMainFrameTemplate" inherits="UIPanelBackgroundFrameTemplate, UIPanelScrollModelTemplate" virtual="true" movable="true" enableMouse="true" clampedToScreen="true" parentSetPoint="KEEP" hidden="true">
+    <Size x="900" y="640"/>
+    <Anchors>
+      <Anchor point="CENTER"/>
+    </Anchors>
+    <Frames>
+      <!-- Header -->
+      <Frame parentKey="Header" setAllPoints="true">
+        <AbsSize x="900" y="70"/>
+        <Layers>
+          <Layer level="ARTWORK">
+            <FontString parentKey="Title" inherits="GameFontNormalHuge" text="MarketBrain">
+              <Anchors><Anchor point="TOPLEFT" x="16" y="-14"/></Anchors>
+            </FontString>
+            <FontString parentKey="Subtitle" inherits="GameFontHighlightSmall" text="">
+              <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.Title" relativePoint="BOTTOMLEFT" x="0" y="-2"/></Anchors>
+            </FontString>
+            <FontString parentKey="StatusText" inherits="GameFontNormal" text="">
+              <Anchors><Anchor point="TOPRIGHT" x="-120" y="-18"/><Anchor point="TOPLEFT" relativeKey="$parent.Subtitle" relativePoint="TOPRIGHT" x="40" y="0"/></Anchors>
+            </FontString>
+          </Layer>
+        </Layers>
+      </Frame>
+
+      <!-- Toolbar buttons -->
+      <Button parentKey="ScanButton" inherits="UIPanelDynamicResizeButtonTemplate" text="Сканировать">
+        <Anchors><Anchor point="TOPLEFT" x="16" y="-70"/></Anchors>
+      </Button>
+      <Button parentKey="FastScanButton" inherits="UIPanelDynamicResizeButtonTemplate" text="Быстрый скан">
+        <Anchors><Anchor point="LEFT" relativeKey="$parent.ScanButton" relativePoint="RIGHT" x="8" y="0"/></Anchors>
+      </Button>
+      <Button parentKey="AnalyzeButton" inherits="UIPanelDynamicResizeButtonTemplate" text="Пересчитать">
+        <Anchors><Anchor point="LEFT" relativeKey="$parent.FastScanButton" relativePoint="RIGHT" x="8" y="0"/></Anchors>
+      </Button>
+
+      <!-- Search box -->
+      <EditBox parentKey="SearchBox" inherits="InputBoxTemplate" autoFocus="false">
+        <Size x="180" y="22"/>
+        <Anchors><Anchor point="RIGHT" relativePoint="TOPRIGHT" x="-150" y="-72"/></Anchors>
+        <HitRectInsets>
+          <AbsInset left="0" right="30" top="0" bottom="0"/>
+        </HitRectInsets>
+        <Scripts>
+          <OnLoad>
+            MarketBrain.Util.SearchPlaceholder(self, "Поиск по названию...")
+          </OnLoad>
+        </Scripts>
+      </EditBox>
+
+      <!-- Settings button -->
+      <Button parentKey="SettingsButton" inherits="UIPanelDynamicResizeButtonTemplate" text="Настройки">
+        <Anchors><Anchor point="RIGHT" relativePoint="TOPRIGHT" x="-16" y="-70"/></Anchors>
+      </Button>
+
+      <!-- Tabs -->
+      <Frame parentKey="TabContainer" inherits="WizardPagerTemplate">
+        <Anchors>
+          <Anchor point="TOPLEFT" x="15" y="-100"/>
+          <Anchor point="TOPRIGHT" x="-15" y="-100"/>
+        </Anchors>
+      </Frame>
+
+      <!-- Tab pages: each contains a ScrollFrame with a pool of row buttons -->
+      <Frame parentKey="BuyCheapPage" name="$parentBuyCheapPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+      <Frame parentKey="SellHighPage" name="$parentSellHighPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+      <Frame parentKey="ArbPage" name="$parentArbPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+      <Frame parentKey="VendorPage" name="$parentVendorPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+      <Frame parentKey="WatchPage" name="$parentWatchPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+      <Frame parentKey="LogPage" name="$parentLogPage" inherits="UIPanelButtonTemplate" hidden="true" setAllPoints="true">
+        <Scripts>
+          <OnLoad> self:SetBackdrop(nil); self:EnableMouse(false) </OnLoad>
+        </Scripts>
+      </Frame>
+    </Frames>
+  </Frame>
+
+  <!-- Settings dialog -->
+  <Frame name="MarketBrainSettingsTemplate" inherits="UIPanelDialogTemplate" virtual="true" movable="true" enableMouse="true" hidden="true">
+    <Size x="420" y="380"/>
+    <Anchors><Anchor point="CENTER"/></Anchors>
+    <Layers>
+      <Layer level="OVERLAY">
+        <FontString parentKey="Title" inherits="GameFontNormalLarge" text="MarketBrain: настройки">
+          <Anchors><Anchor point="TOP" x="0" y="-24"/></Anchors>
+        </FontString>
+      </Layer>
+    </Layers>
+    <Frames>
+      <CheckBox parentKey="AutoAnalyze" inherits="UICheckButtonTemplate" text="Автоанализ после скана Auctionator">
+        <Anchors><Anchor point="TOPLEFT" x="20" y="-60"/></Anchors>
+      </CheckBox>
+      <CheckBox parentKey="Tooltips" inherits="UICheckButtonTemplate" text="Подсказки о выгоде в тултипах">
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.AutoAnalyze" relativePoint="BOTTOMLEFT" x="0" y="-8"/></Anchors>
+      </CheckBox>
+      <CheckBox parentKey="IncludeVendor" inherits="UICheckButtonTemplate" text="Учитывать продажу вендору">
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.Tooltips" relativePoint="BOTTOMLEFT" x="0" y="-8"/></Anchors>
+      </CheckBox>
+
+      <Slider parentKey="MinRoiSlider" inherits="OptionsSliderTemplate">
+        <Size x="280" y="16"/>
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.IncludeVendor" relativePoint="BOTTOMLEFT" x="10" y="-24"/></Anchors>
+      </Slider>
+      <Slider parentKey="MinProfitSlider" inherits="OptionsSliderTemplate">
+        <Size x="280" y="16"/>
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.MinRoiSlider" relativePoint="BOTTOMLEFT" x="0" y="-36"/></Anchors>
+      </Slider>
+      <Slider parentKey="MinAuctionsSlider" inherits="OptionsSliderTemplate">
+        <Size x="280" y="16"/>
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent.MinProfitSlider" relativePoint="BOTTOMLEFT" x="0" y="-36"/></Anchors>
+      </Slider>
+
+      <Button parentKey="CloseButton" inherits="UIPanelDynamicResizeButtonTemplate" text="Закрыть">
+        <Anchors><Anchor point="BOTTOM" x="0" y="20"/></Anchors>
+      </Button>
+    </Frames>
+  </Frame>
+</Ui>
