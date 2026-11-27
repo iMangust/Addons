@@ -143,6 +143,7 @@ mbTipHook:SetScript("OnEvent", function(self, event, addonName)
     local result = origSetHyperlink(self, hyperlink, ...)
     local itemID = Util.ItemIDFromLink(hyperlink)
     if itemID then
+      Tooltips.LastHoveredItemID = itemID
       local ok, err = pcall(appendDealLines, self, itemID)
       if not ok then Util.Error("tooltip: " .. tostring(err)) end
     end
@@ -157,6 +158,7 @@ mbTipHook:SetScript("OnEvent", function(self, event, addonName)
       local link = self:GetItem()
       local itemID = link and Util.ItemIDFromLink(link)
       if itemID then
+        Tooltips.LastHoveredItemID = itemID
         pcall(appendDealLines, self, itemID)
       end
       return result

@@ -5,9 +5,16 @@ MarketBrain.MainFrame = nil
 
 local Util = MarketBrain.Util
 local L = MarketBrain.L
+local Widgets = MarketBrain.UI.Widgets
 
 local ROW_HEIGHT = 26
 local VISIBLE_ROWS = 15
+
+-- UI state shared with the settings panel / command bar
+MarketBrain.UI.State = {
+  hubFilter = "ALL",     -- ALL | ORGRIMMAR | BOOTY_BAY
+  minRoiOverride = nil,  -- quick filter chip state (nil = use config)
+}
 
 --------------------------------------------------------------------------------
 -- Row template (created in Lua so we can pool rows per tab)
@@ -22,9 +29,19 @@ local function MakeRow(parent, index)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints(true)
     row.bg:SetColorTexture(0, 0, 0, 0.35)
+    local alt = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+    alt:SetAllPoints(true)
+    alt:SetColorTexture(0.18, 0.18, 0.24, 0.45)
+    row.altBg = alt
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(true)
     hl:SetColorTexture(0.3, 0.6, 1, 0.25)
+    -- colored quality stripe on the left edge
+    local stripe = row:CreateTexture(nil, "OVERLAY")
+    stripe:SetWidth(3)
+    stripe:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    stripe:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.stripe = stripe
   end
 
   row.cells = row.cells or {}
@@ -47,7 +64,14 @@ local function MakeRow(parent, index)
     end)
     row:SetScript("OnLeave", function(self) GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self)
-      if self.deal then MarketBrain.UI.RowClicked(self.deal) end
+      if self.deal then
+        if activeTab == "watch" then
+          -- select for the "unwatch" button; double-click still opens the item
+          if MarketBrain.UI.SelectWatch then MarketBrain.UI.SelectWatch(self.deal, row) end
+        else
+          MarketBrain.UI.RowClicked(self.deal)
+        end
+      end
     end)
   end
   return row
@@ -57,20 +81,46 @@ end
 -- Tab definitions
 --------------------------------------------------------------------------------
 local TABS = {
-  { key = "buyCheap", label = function() return L.TAB_BUY_CHEAP end, columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_DEALS", "COL_PROFIT", "COL_ROI" } },
-  { key = "sellHigh", label = function() return L.TAB_SELL_HIGH end, columns = { "COL_ITEM", "COL_MAX", "COL_AVG", "COL_DEALS", "COL_PROFIT", "COL_ROI" } },
-  { key = "arb",      label = function() return L.TAB_ARB end,       columns = { "COL_ITEM", "COL_FROM", "COL_TO", "COL_MIN", "COL_PROFIT", "COL_ROI", "COL_TOTAL" } },
-  { key = "vendor",   label = function() return L.TAB_VENDOR end,    columns = { "COL_ITEM", "COL_MIN", "COL_VENDORS", "COL_PROFIT", "COL_ROI", "COL_TOTAL" } },
-  { key = "watch",    label = function() return L.TAB_WATCH end,     columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_AGE" } },
+  { key = "buyCheap", icon = "INV_Misc_Coin_01", label = function() return L.TAB_BUY_CHEAP end, columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_DEALS", "COL_PROFIT", "COL_ROI" },
+    sortMap = { COL_MIN = "min", COL_AVG = "avg", COL_DEALS = "count", COL_PROFIT = "profit", COL_ROI = "roi" } },
+  { key = "sellHigh", icon = "INV_Misc_Coin_16", label = function() return L.TAB_SELL_HIGH end, columns = { "COL_ITEM", "COL_MAX", "COL_AVG", "COL_DEALS", "COL_PROFIT", "COL_ROI" },
+    sortMap = { COL_MAX = "max", COL_AVG = "avg", COL_DEALS = "count", COL_PROFIT = "profit", COL_ROI = "roi" } },
+  { key = "arb",      icon = "trade_engraving", label = function() return L.TAB_ARB end,       columns = { "COL_ITEM", "COL_FROM", "COL_TO", "COL_MIN", "COL_PROFIT", "COL_ROI", "COL_TOTAL" },
+    sortMap = { COL_MIN = "min", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
+  { key = "vendor",   icon = "INV_Misc_PouchTravelers", label = function() return L.TAB_VENDOR end,    columns = { "COL_ITEM", "COL_MIN", "COL_VENDORS", "COL_PROFIT", "COL_ROI", "COL_TOTAL" },
+    sortMap = { COL_MIN = "min", COL_VENDORS = "vendor", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
+  { key = "watch",    icon = "INV_Misc_Note_01", label = function() return L.TAB_WATCH end,     columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_AGE" },
+    sortMap = { COL_MIN = "min", COL_AVG = "avg" } },
 }
 
-local frame, scrollChild, headersPool, rowsPool = nil, nil, {}, {}
+local frame, scrollChild, scroll, headerBtns, rowsPool = nil, nil, nil, {}, {}
 local activeTab = "buyCheap"
 local filtered = {}
 
 --------------------------------------------------------------------------------
--- Filtering & rendering
+-- Filtering, sorting & rendering
 --------------------------------------------------------------------------------
+local SORT_FIELDS = { profit = true, roi = true, min = true, max = true, avg = true, count = true, units = true }
+local sortState = {} -- [tabKey] = { field = "roi", desc = true }
+
+local function currentSort()
+  return sortState[activeTab] or { field = "roi", desc = true }
+end
+
+local function setSort(field)
+  local s = sortState[activeTab] or { field = field, desc = true }
+  if s.field == field then s.desc = not s.desc else s.field, s.desc = field, true end
+  sortState[activeTab] = s
+  RenderRows()
+end
+
+local function dealHubs(deal)
+  -- which hub(s) a deal relates to (for the hub filter chips)
+  if deal.from then return deal.from, deal.to end
+  if deal.hub then return deal.hub end
+  return nil
+end
+
 local function matchesSearch(deal, query)
   if query == "" then return true end
   return deal.name and deal.name:lower():find(query, 1, true) ~= nil
@@ -82,9 +132,26 @@ local function rebuildFiltered()
   if not res then return end
   local query = (frame.SearchBox:GetText() or ""):lower()
   if query == L.SEARCH_HINT:lower() then query = "" end
+  local hubFilter = MarketBrain.UI.State.hubFilter
+
   for _, deal in ipairs(res[activeTab] or {}) do
-    if matchesSearch(deal, query) then table.insert(filtered, deal) end
+    local keep = matchesSearch(deal, query)
+    if keep and hubFilter ~= "ALL" and activeTab ~= "vendor" then
+      local a, b = dealHubs(deal)
+      keep = (a == hubFilter) or (b == hubFilter)
+    end
+    if keep and MarketBrain.UI.State.minRoiOverride then
+      keep = (deal.roi or 0) >= MarketBrain.UI.State.minRoiOverride
+    end
+    if keep then table.insert(filtered, deal) end
   end
+
+  local s = currentSort()
+  table.sort(filtered, function(a, x)
+    local av, xv = a[s.field] or 0, x[s.field] or 0
+    if av == xv then return (a.roi or 0) > (x.roi or 0) end
+    return s.desc and (av > xv) or (av < xv)
+  end)
 end
 
 local function hubLabel(hub)
@@ -136,6 +203,13 @@ local function fmtCell(deal, colKey, tabKey)
   return ""
 end
 
+local function fmtMoneyColor(v)
+  local s = Util.Money(v, true)
+  if v and v >= 100000000 then return "|cffff5555" .. s .. "|r" end -- 100g+ red-gold
+  if v and v >= 1000000 then return "|cffffd100" .. s .. "|r" end   -- 1g+ gold
+  return "|cffaaaaaa" .. s .. "|r"
+end
+
 local function RenderRows()
   rebuildFiltered()
   local tabDef
@@ -150,7 +224,15 @@ local function RenderRows()
     if deal then
       row:Show()
       row.deal = deal
-      row.icon:Show()
+      row.altBg:SetShown(i % 2 == 0)
+      -- quality stripe
+      local qc = ITEM_QUALITY_COLORS[deal.quality or 0]
+      if qc then
+        row.stripe:SetColorTexture(qc.r, qc.g, qc.b, 0.9)
+        row.stripe:Show()
+      else
+        row.stripe:Hide()
+      end
       if deal.icon then
         row.icon:SetTexture(deal.icon)
         row.icon:Show()
@@ -158,8 +240,18 @@ local function RenderRows()
         row.icon:Hide()
       end
       for c, colKey in ipairs(tabDef.columns) do
-        row.cells[c]:SetText(fmtCell(deal, colKey, activeTab))
-        row.cells[c]:Show()
+        local cell = row.cells[c]
+        local text = fmtCell(deal, colKey, activeTab)
+        -- color-code profit / ROI cells
+        if colKey == "COL_ROI" then
+          local r = deal.roi or 0
+          local color = r >= 50 and "|cff00ff66" or (r >= 20 and "|cff88ff33" or "|cffffff88")
+          text = color .. text .. "|r"
+        elseif colKey == "COL_PROFIT" or colKey == "COL_TOTAL" then
+          text = fmtMoneyColor(colKey == "COL_TOTAL" and (deal.profit or 0) * math.max(deal.units or 1, 1) or deal.profit)
+        end
+        cell:SetText(text)
+        cell:Show()
       end
       for c = #tabDef.columns + 1, #row.cells do row.cells[c]:Hide() end
       -- shift cells to leave room for icon
@@ -175,40 +267,286 @@ local function RenderRows()
   end
 
   if #filtered == 0 then
-    frame.EmptyText:SetText(MarketBrain.Scanner and next(MarketBrain.Scanner.Items) and "Нет сделок по текущим фильтрам" or L.NO_DATA)
+    frame.EmptyText:SetText(MarketBrain.Scanner and next(MarketBrain.Scanner.Items) and L.NO_MATCHES or L.NO_DATA)
     frame.EmptyText:Show()
   else
     frame.EmptyText:Hide()
   end
+
+  MarketBrain.UI.UpdateFilterInfo()
 end
+
+-- forward declaration fix: setSort is used by header buttons created below
+MarketBrain.UI.RenderRows = RenderRows
 
 local function UpdateHeaders()
   local tabDef
   for _, t in ipairs(TABS) do if t.key == activeTab then tabDef = t end end
   if not tabDef then return end
-  headersPool[1]:SetText(L.COL_ITEM)
-  headersPool[1]:SetPoint("LEFT", scrollChild:GetParent(), "LEFT", 26, 0)
-  headersPool[1]:SetWidth(170)
+  local s = currentSort()
+
+  headerBtns[1]:SetActive(s.field == "name" and (s.desc and "^" or "v") or nil)
+  headerBtns[1]:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 26, 2)
+  headerBtns[1]:SetFontStringText(L.COL_ITEM)
+  headerBtns[1]:SetWidth(170)
   for c = 2, #tabDef.columns do
-    local h = headersPool[c]
-    h:SetText(L[tabDef.columns[c]] or tabDef.columns[c])
-    h:SetPoint("LEFT", scrollChild:GetParent(), "LEFT", 200 + (c - 2) * 110, 0)
+    local h = headerBtns[c]
+    local colKey = tabDef.columns[c]
+    local field = tabDef.sortMap and tabDef.sortMap[colKey]
+    h:SetFontStringText(L[colKey] or colKey)
+    h:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 200 + (c - 2) * 110, 2)
+    h:SetWidth(105)
+    h.sortField = field
+    if field and s.field == field then h:SetActive(s.desc and "^" or "v") else h:SetActive(nil) end
     h:Show()
   end
-  for c = #tabDef.columns + 1, #headersPool do headersPool[c]:Hide() end
+  for c = #tabDef.columns + 1, #headerBtns do headerBtns[c]:Hide() end
 end
 
 --------------------------------------------------------------------------------
--- Tab switching
+-- Tab switching (styled: icon + count badge + underline highlight)
 --------------------------------------------------------------------------------
-local function SelectTab(key)
-  activeTab = key
+local function UpdateTabHighlight()
   for i, t in ipairs(TABS) do
     local btn = frame.TabContainer.PagerButtons[i]
-    if btn then btn:SetChecked(btn:GetText() == t.label()) end
+    if btn then
+      local active = (t.key == activeTab)
+      btn.underline:SetShown(active)
+      btn.text:SetTextColor(active and 1 or 0.65, active and 0.82 or 0.65, active and 0 or 0.55)
+      btn.count:SetText(tostring(#(MarketBrain.Engine.Results and MarketBrain.Engine.Results[t.key] or {})))
+      btn.count:SetTextColor(active and 1 or 0.5, active and 0.9 or 0.5, active and 0.4 or 0.5)
+    end
   end
+end
+
+local function SelectTab(key)
+  activeTab = key
+  frame.WatchSelected = nil
+  if frame.WatchEditor then frame.WatchEditor:SetShown(key == "watch") end
   UpdateHeaders()
   RenderRows()
+  UpdateTabHighlight()
+end
+
+-- Watch tab: single click selects a row (highlight), double click opens item.
+local selectedRowFrame = nil
+function MarketBrain.UI.SelectWatch(deal, row)
+  if selectedRowFrame and selectedRowFrame ~= row then
+    selectedRowFrame.selTex:Hide()
+  end
+  if frame.WatchSelected and frame.WatchSelected.id == deal.id and selectedRowFrame == row then
+    -- second click on the same row -> open the item like other tabs
+    MarketBrain.UI.RowClicked(deal)
+    return
+  end
+  frame.WatchSelected = deal
+  selectedRowFrame = row
+  if not row.selTex then
+    row.selTex = row:CreateTexture(nil, "OVERLAY")
+    row.selTex:SetAllPoints(true)
+    row.selTex:SetColorTexture(0.2, 0.45, 0.9, 0.35)
+    local border = row.selTex
+    border:SetDrawLayer("OVERLAY", 1)
+  end
+  row.selTex:Show()
+end
+
+--------------------------------------------------------------------------------
+-- Command bar: every /mb command is duplicated as a button (single code path
+-- through MarketBrain.Init.RunCommand — UI and chat never diverge).
+--------------------------------------------------------------------------------
+local COMMAND_BUTTONS = {
+  { cmd = "scan",   text = function() return L.BTN_SCAN end },
+  { cmd = "buy",    text = function() return L.BTN_CMD_QUICK end },
+  { cmd = "analyze",text = function() return L.BTN_ANALYZE end },
+  { cmd = "sync",   text = function() return L.BTN_SYNC end },
+  { cmd = "clear",  text = function() return L.BTN_CLEAR end },
+  { cmd = "help",   text = "?" },
+}
+
+local function RunCmd(cmd)
+  if MarketBrain.Init and MarketBrain.Init.RunCommand then
+    MarketBrain.Init.RunCommand(cmd)
+  else
+    -- Init.lua not loaded yet (shouldn't happen): fall back to the chat line
+    if ChatFrame1 then ChatFrame1:AddMessage("/mb " .. cmd) end
+  end
+  RenderRows()
+  MarketBrain.UI.UpdateStatus()
+  UpdateTabHighlight()
+end
+MarketBrain.UI.RunCommand = RunCmd
+
+local function BuildCommandBar(parent)
+  local bar = CreateFrame("Frame", nil, parent)
+  bar:SetHeight(26)
+  bar.buttons = {}
+  local prev
+  for i, def in ipairs(COMMAND_BUTTONS) do
+    local b = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    b:SetText(def.text())
+    b:SetSize(def.text() == "?" and 26 or 110, 24)
+    if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0)
+    else b:SetPoint("LEFT", bar, "LEFT", 0, 0) end
+    b:SetScript("OnClick", function() RunCmd(def.cmd) end)
+    b.tooltipTitle = "/mb " .. def.cmd
+    b.tooltipText = L["TIP_CMD_" .. def.cmd:upper()] or ""
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("|cffffff88" .. self.tooltipTitle .. "|r", 1, 1, 1)
+      GameTooltip:AddLine(self.tooltipText, 0.9, 0.9, 0.9, true)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    bar.buttons[i] = b
+    prev = b
+  end
+  return bar
+end
+
+--------------------------------------------------------------------------------
+-- Hub filter chips (Все / Оргриммар / Пиратская Бухта) + ROI chip
+--------------------------------------------------------------------------------
+local function SetHubFilter(hub)
+  MarketBrain.UI.State.hubFilter = hub
+  for _, chip in ipairs(frame.HubBar.chips) do
+    local on = chip.hub == hub
+    chip.bg:SetColorTexture(on and 0.15 or 0, on and 0.35 or 0.2, on and 0.7 or 0.35, on and 0.9 or 0.6)
+    chip.text:SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.7)
+  end
+  RenderRows()
+end
+
+local function BuildHubBar(parent)
+  local bar = CreateFrame("Frame", nil, parent)
+  bar:SetHeight(22)
+  bar.chips = {}
+  local defs = {
+    { hub = "ALL",       text = L.FILTER_ALL },
+    { hub = "ORGRIMMAR", text = L.HUB_ORGRIMMAR },
+    { hub = "BOOTY_BAY", text = L.HUB_BUHTA },
+  }
+  local prev
+  for i, d in ipairs(defs) do
+    local chip = CreateFrame("Button", nil, bar)
+    chip:SetSize(96, 20)
+    chip.hub = d.hub
+    if prev then chip:SetPoint("LEFT", prev, "RIGHT", 6, 0)
+    else chip:SetPoint("LEFT", bar, "LEFT", 0, 0) end
+    local bg = chip:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(true)
+    bg:SetColorTexture(0, 0.2, 0.35, 0.6)
+    chip.bg = bg
+    local bd = chip:CreateTexture(nil, "BORDER")
+    bd:SetAllPoints(true)
+    bd:SetColorTexture(0.4, 0.6, 0.8, 0.5)
+    local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("CENTER")
+    fs:SetText(d.text)
+    chip.text = fs
+    chip:SetScript("OnClick", function() SetHubFilter(d.hub) end)
+    bar.chips[i] = chip
+    prev = chip
+  end
+
+  -- ROI quick chip
+  local roi = CreateFrame("Button", nil, bar)
+  roi:SetSize(110, 20)
+  roi:SetPoint("LEFT", prev, "RIGHT", 12, 0)
+  roi.hub = "ROI"
+  local rbg = roi:CreateTexture(nil, "BACKGROUND")
+  rbg:SetAllPoints(true)
+  rbg:SetColorTexture(0.2, 0.2, 0.35, 0.6)
+  roi.bg = rbg
+  local rfs = roi:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  rfs:SetPoint("CENTER")
+  roi.text = rfs
+  roi:SetScript("OnClick", function()
+    local cur = MarketBrain.UI.State.minRoiOverride
+    if cur then MarketBrain.UI.State.minRoiOverride = nil
+    else MarketBrain.UI.State.minRoiOverride = math.max(MarketBrain.Config.Get("minRoi"), 25) end
+    MarketBrain.UI.RefreshRoiChip()
+    RenderRows()
+  end)
+  bar.roiChip = roi
+  bar.chips[#bar.chips + 1] = roi
+  return bar
+end
+
+function MarketBrain.UI.RefreshRoiChip()
+  if not frame or not frame.HubBar then return end
+  local roi = frame.HubBar.roiChip
+  local v = MarketBrain.UI.State.minRoiOverride
+  roi.text:SetText(v and (L.FILTER_HIGHROI .. ": " .. v .. "%+") or L.FILTER_HIGHROI)
+  if v then roi.bg:SetColorTexture(0.15, 0.35, 0.7, 0.9) else roi.bg:SetColorTexture(0.2, 0.2, 0.35, 0.6) end
+end
+
+--------------------------------------------------------------------------------
+-- Watchlist editor (add via editbox / current tooltip item, remove selected)
+--------------------------------------------------------------------------------
+local function BuildWatchEditor(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(420, 26)
+
+  f.Edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+  f.Edit:SetSize(180, 22)
+  f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0)
+  f.Edit:SetAutoFocus(false)
+  f.Edit:SetHintTooltip(0)
+  local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  hint:SetPoint("LEFT", f.Edit, "LEFT", 6, 0)
+  hint:SetText(L.WATCH_PLACEHOLDER)
+  f.Hint = hint
+  f.Edit:SetScript("OnTextChanged", function(self)
+    hint:SetShown(self:GetText() == "")
+  end)
+  f.Edit:SetScript("OnEnterPressed", function(self)
+    RunCmd("watch " .. (self:GetText() or ""))
+    self:SetText("") hint:Show()
+  end)
+
+  f.AddBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.AddBtn:SetText(L.BTN_ADDWATCH)
+  f.AddBtn:SetSize(80, 22)
+  f.AddBtn:SetPoint("LEFT", f.Edit, "RIGHT", 6, 0)
+  f.AddBtn:SetScript("OnClick", function()
+    local t = f.Edit:GetText()
+    if t and t ~= "" then RunCmd("watch " .. t)
+    else Util.Error(L.WATCH_NEED_NAME) end
+  end)
+
+  f.AddTipBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.AddTipBtn:SetText(L.BTN_ADDWATCH_TIP)
+  f.AddTipBtn:SetSize(120, 22)
+  f.AddTipBtn:SetPoint("LEFT", f.AddBtn, "RIGHT", 6, 0)
+  f.AddTipBtn:SetScript("OnClick", function()
+    local id = MarketBrain.Tooltips and MarketBrain.Tooltips.LastHoveredItemID
+    if id then
+      local name = (GetItemInfo and select(2, GetItemInfo(id))) or tostring(id)
+      MarketBrain.Watchlist.Add(id, name)
+      Util.Message((L.WATCH_ADDED):format(name))
+      RenderRows(); UpdateTabHighlight()
+    else
+      Util.Error(L.WATCH_NO_TOOLTIP)
+    end
+  end)
+
+  f.DelBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.DelBtn:SetText(L.BTN_DELWATCH)
+  f.DelBtn:SetSize(80, 22)
+  f.DelBtn:SetPoint("LEFT", f.AddTipBtn, "RIGHT", 6, 0)
+  f.DelBtn:SetScript("OnClick", function() RunCmd("unwatch ") end) -- handled below with selection
+  f.DelBtn:SetScript("OnClick", function()
+    local sel = frame.WatchSelected
+    if sel and sel.name then
+      RunCmd("unwatch " .. sel.name)
+      frame.WatchSelected = nil
+      RenderRows(); UpdateTabHighlight()
+    else
+      Util.Error(L.WATCH_NONE_SELECTED)
+    end
+  end)
+  return f
 end
 
 --------------------------------------------------------------------------------
@@ -220,68 +558,86 @@ function MarketBrain.UI.CreateMainFrame()
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
   local bd = frame:CreateTexture(nil, "BACKGROUND")
   bd:SetAllPoints(true)
-  bd:SetColorTexture(0.1, 0.1, 0.12, 0.92)
+  bd:SetColorTexture(0.09, 0.09, 0.12, 0.95)
   if BackdropTemplateMixin then
     frame.backdropInfo = { bgFile = nil, edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 16 }
     frame:ApplyBackdrop()
   end
-  frame:SetSize(880, 600)
+  frame:SetSize(900, 640)
   frame:SetPoint("CENTER")
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  frame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    MARKETBRAIN_DB = MARKETBRAIN_DB or {}
+    local p, rP, x, y = self:GetPoint()
+    MARKETBRAIN_DB.pos = { p, rP, x, y }
+  end)
+  if MARKETBRAIN_DB and MARKETBRAIN_DB.pos then
+    frame:ClearAllPoints()
+    frame:SetPoint(MARKETBRAIN_DB.pos[1], UIParent, MARKETBRAIN_DB.pos[2], MARKETBRAIN_DB.pos[3], MARKETBRAIN_DB.pos[4])
+  end
   frame:SetScript("OnHide", function() MarketBrain.UI.CloseAll() end)
   frame:Hide()
   tinsert(UISpecialFrames, "MarketBrainMainFrame")
 
+  -- Header band
+  local headerBg = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+  headerBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+  headerBg:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -46)
+  headerBg:SetColorTexture(0.16, 0.16, 0.22, 0.9)
+  local goldLine = frame:CreateTexture(nil, "ARTWORK")
+  goldLine:SetHeight(1)
+  goldLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -46)
+  goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
+  goldLine:SetColorTexture(1, 0.82, 0, 0.5)
+
   frame.TitleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
   frame.TitleText:SetPoint("TOPLEFT", 16, -12)
-  frame.TitleText:SetText(L.TITLE)
+  frame.TitleText:SetText("|cffFFD100Market|rBrain")
   frame.Subtitle = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  frame.Subtitle:SetPoint("TOPLEFT", frame.TitleText, "BOTTOMLEFT", 0, -2)
+  frame.Subtitle:SetPoint("LEFT", frame.TitleText, "RIGHT", 12, -2)
   frame.Subtitle:SetText(L.SUBTITLE)
 
   frame.StatusText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  frame.StatusText:SetPoint("TOPRIGHT", -140, -16)
+  frame.StatusText:SetPoint("TOPRIGHT", -44, -16)
   frame.StatusText:SetText("")
 
   frame.CloseButton = CreateFrame("Button", nil, frame, "UIPanelCloseButtonDefaultAnchors")
+  frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
 
-  -- Toolbar
-  frame.ScanButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  frame.ScanButton:SetText(L.BTN_SCAN)
-  frame.ScanButton:SetSize(120, 24)
-  frame.ScanButton:SetPoint("TOPLEFT", 16, -56)
-  frame.ScanButton:SetScript("OnClick", function() MarketBrain.Scanner.StartFullScan() end)
-
-  frame.FastScanButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  frame.FastScanButton:SetText(L.BTN_SCAN_FAST)
-  frame.FastScanButton:SetSize(110, 24)
-  frame.FastScanButton:SetPoint("LEFT", frame.ScanButton, "RIGHT", 6, 0)
-  frame.FastScanButton:SetScript("OnClick", function()
-    MarketBrain.Scanner.StartFullScan(MarketBrain.Events.CurrentHub())
+  -- Settings gear button (top-right, next to close)
+  frame.SettingsButton = CreateFrame("Button", nil, frame)
+  frame.SettingsButton:SetSize(24, 24)
+  frame.SettingsButton:SetPoint("TOPRIGHT", -40, -12)
+  local gear = frame.SettingsButton:CreateTexture(nil, "ARTWORK")
+  gear:SetAllPoints(true)
+  gear:SetTexture("Interface\\Icons\\Spell_Nature_Astralrecalibration")
+  gear:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+  frame.SettingsButton.gear = gear
+  local gearHl = frame.SettingsButton:CreateTexture(nil, "OVERLAY")
+  gearHl:SetAllPoints(true)
+  gearHl:SetColorTexture(1, 1, 1, 0.25)
+  gearHl:Hide()
+  frame.SettingsButton:SetScript("OnEnter", function(self)
+    gearHl:Show()
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(L.SETTINGS_TITLE, 1, 0.82, 0)
+    GameTooltip:AddLine(L.TIP_SETTINGS, 1, 1, 1, true)
+    GameTooltip:Show()
   end)
-
-  frame.AnalyzeButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  frame.AnalyzeButton:SetText(L.BTN_ANALYZE)
-  frame.AnalyzeButton:SetSize(100, 24)
-  frame.AnalyzeButton:SetPoint("LEFT", frame.FastScanButton, "RIGHT", 6, 0)
-  frame.AnalyzeButton:SetScript("OnClick", function()
-    MarketBrain.Engine.Analyze()
-    MarketBrain.UI.UpdateStatus()
-  end)
-
-  frame.SettingsButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  frame.SettingsButton:SetText(L.SETTINGS_TITLE)
-  frame.SettingsButton:SetSize(100, 24)
-  frame.SettingsButton:SetPoint("TOPRIGHT", -16, -56)
+  frame.SettingsButton:SetScript("OnLeave", function(self) gearHl:Hide(); GameTooltip:Hide() end)
   frame.SettingsButton:SetScript("OnClick", MarketBrain.UI.ToggleSettings)
 
+  -- Command bar (duplicates all slash commands)
+  frame.CommandBar = BuildCommandBar(frame)
+  frame.CommandBar:SetPoint("TOPLEFT", 16, -56)
+
   frame.SearchBox = CreateFrame("EditBox", "MarketBrainSearchBox", frame, "InputBoxTemplate")
-  frame.SearchBox:SetSize(180, 22)
-  frame.SearchBox:SetPoint("RIGHT", frame.SettingsButton, "LEFT", -10, 0)
+  frame.SearchBox:SetSize(200, 22)
+  frame.SearchBox:SetPoint("TOPRIGHT", -70, -58)
   frame.SearchBox:SetAutoFocus(false)
   frame.SearchBox:SetText(L.SEARCH_HINT)
   frame.SearchBox:SetFontObject(GameFontDisableSmall)
@@ -291,39 +647,85 @@ function MarketBrain.UI.CreateMainFrame()
   frame.SearchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   frame.SearchBox:SetScript("OnTextChanged", function(self) RenderRows() end)
 
-  -- Tabs
+  -- Tabs (icon buttons with counts)
   frame.TabContainer = CreateFrame("Frame", nil, frame)
   frame.TabContainer:SetPoint("TOPLEFT", 16, -92)
-  frame.TabContainer:SetHeight(24)
+  frame.TabContainer:SetHeight(34)
   local prevBtn
   frame.TabContainer.PagerButtons = {}
   for i, t in ipairs(TABS) do
-    local btn = CreateFrame("Button", nil, frame.TabContainer, "UIPanelButtonTemplate")
-    btn:SetText(t.label())
-    btn:SetAutoSize(true)
-    btn:SetHeight(24)
+    local btn = CreateFrame("Button", nil, frame.TabContainer)
+    btn:SetSize(150, 32)
     if prevBtn then btn:SetPoint("LEFT", prevBtn, "RIGHT", 4, 0)
     else btn:SetPoint("LEFT", frame.TabContainer, "LEFT", 0, 0) end
+
+    local tabBg = btn:CreateTexture(nil, "BACKGROUND")
+    tabBg:SetPoint("TOPLEFT", 2, -2) tabBg:SetPoint("BOTTOMRIGHT", -2, 2)
+    tabBg:SetColorTexture(0.14, 0.14, 0.2, 0.85)
+    btn.tabBg = tabBg
+    local tabHl = btn:CreateTexture(nil, "HIGHLIGHT")
+    tabHl:SetAllPoints(true)
+    tabHl:SetColorTexture(0.3, 0.5, 0.8, 0.25)
+
+    local icon = btn:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(18, 18)
+    icon:SetPoint("LEFT", btn, "LEFT", 6, 0)
+    icon:SetTexture("Interface\\Icons\\" .. t.icon)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", icon, "RIGHT", 5, 2)
+    fs:SetText(t.label())
+    btn.text = fs
+
+    local cnt = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    cnt:SetPoint("BOTTOM", btn, "BOTTOM", 0, 3)
+    cnt:SetText("0")
+    btn.count = cnt
+
+    local underline = btn:CreateTexture(nil, "OVERLAY")
+    underline:SetHeight(2)
+    underline:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 4, 0)
+    underline:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -4, 0)
+    underline:SetColorTexture(1, 0.82, 0, 0.9)
+    underline:Hide()
+    btn.underline = underline
+
     btn:SetScript("OnClick", function() SelectTab(t.key) end)
     prevBtn = btn
     frame.TabContainer.PagerButtons[i] = btn
   end
 
-  -- Header row + scroll area
-  local scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -124)
-  scroll:SetPoint("BOTTOMRIGHT", -36, 34)
+  -- Hub filter bar under tabs
+  frame.HubBar = BuildHubBar(frame)
+  frame.HubBar:SetPoint("TOPLEFT", 16, -130)
+
+  frame.FilterInfo = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.FilterInfo:SetPoint("RIGHT", frame.HubBar, "LEFT", -6, 0)
+
+  -- Watchlist editor (visible only on watch tab)
+  frame.WatchEditor = BuildWatchEditor(frame)
+  frame.WatchEditor:SetPoint("LEFT", frame.HubBar, "RIGHT", 24, 0)
+  frame.WatchEditor:Hide()
+
+  -- Sortable headers above the scroll area
+  for c = 1, 8 do
+    local h = Widgets.SortHeader(frame, "", 105, function(self)
+      if self.sortField then setSort(self.sortField) end
+    end)
+    h.SetFontStringText = function(self, txt) self.fontString:SetText(txt) end
+    table.insert(headerBtns, h)
+  end
+
+  -- Scroll area
+  scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 16, -158)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 46)
 
   scrollChild = CreateFrame("Frame", nil, scroll)
-  scrollChild:SetWidth(800)
+  scrollChild:SetWidth(820)
   scrollChild:SetHeight(400)
   scroll:SetScrollChild(scrollChild)
-
-  for c = 1, 8 do
-    local h = scroll:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetTextColor(0.6, 0.8, 1)
-    table.insert(headersPool, h)
-  end
 
   for i = 1, VISIBLE_ROWS do
     local row = MakeRow(scrollChild, i)
@@ -334,31 +736,54 @@ function MarketBrain.UI.CreateMainFrame()
 
   frame.EmptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   frame.EmptyText:SetPoint("CENTER", scroll, "CENTER", 0, 40)
+  frame.EmptyText:SetJustifyH("CENTER")
 
   frame.FooterNote = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.FooterNote:SetPoint("BOTTOMLEFT", 16, 12)
   frame.FooterNote:SetText(L.AUTOSELL_NOTE)
 
+  -- Help button bottom-right
+  frame.HelpButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  frame.HelpButton:SetText(L.BTN_HELP)
+  frame.HelpButton:SetSize(70, 22)
+  frame.HelpButton:SetPoint("BOTTOMRIGHT", -36, 8)
+  frame.HelpButton:SetScript("OnClick", function() RunCmd("help") end)
+
   -- Events -> refresh
   MarketBrain.Events.On(MarketBrain.Events.ANALYZED, "MainFrame", function()
     RenderRows()
     MarketBrain.UI.UpdateStatus()
+    UpdateTabHighlight()
   end)
   MarketBrain.Events.On(MarketBrain.Events.SCAN_PROGRESS, "MainFrame", function(p)
     frame.StatusText:SetText(L.SCANNING .. string.format(" %.0f%%", p * 100))
+    frame.StatusText:SetTextColor(1, 0.82, 0)
   end)
   MarketBrain.Events.On(MarketBrain.Events.SCAN_FINISHED, "MainFrame", function(ok, reason, lots)
     if ok then
       frame.StatusText:SetText((L.SCAN_DONE):format(lots or 0, Util.TableCount(MarketBrain.Scanner.Items)))
+      frame.StatusText:SetTextColor(0.5, 1, 0.5)
       if MarketBrain.Config.Get("autoAnalyze") then MarketBrain.Engine.Analyze() end
     else
-      frame.StatusText:SetText("Скан прерван: " .. tostring(reason))
+      frame.StatusText:SetText((L.SCAN_ABORTED):format(tostring(reason)))
+      frame.StatusText:SetTextColor(1, 0.4, 0.4)
     end
+    UpdateTabHighlight()
   end)
 
   UpdateHeaders()
   SelectTab(activeTab)
+  MarketBrain.UI.RefreshRoiChip()
   return frame
+end
+
+--------------------------------------------------------------------------------
+-- Filter info line ("показано N из M")
+--------------------------------------------------------------------------------
+function MarketBrain.UI.UpdateFilterInfo()
+  if not frame or not frame.FilterInfo then return end
+  local total = MarketBrain.Engine.Results and #(MarketBrain.Engine.Results[activeTab] or {}) or 0
+  frame.FilterInfo:SetText(string.format(L.FILTER_SHOWN, #filtered, total))
 end
 
 --------------------------------------------------------------------------------
@@ -507,47 +932,40 @@ function MarketBrain.UI.ToggleSettings()
     title:SetText(L.SETTINGS_TITLE)
     sf.CloseButton = CreateFrame("Button", nil, sf, "UIPanelCloseButtonDefaultAnchors")
 
-    local function Check(key, text, anchorTo)
-      local cb = CreateFrame("CheckBox", nil, sf, "UICheckButtonTemplate")
-      cb.text:SetText(text)
-      cb:SetPoint("TOPLEFT", anchorTo or sf, "TOPLEFT", 24, anchorTo and -8 or -60)
-      cb:SetScript("OnClick", function(self) MarketBrain.Config.Set(key, self:GetChecked()) end)
-      sf[key .. "Check"] = cb
-      return cb
-    end
-    local c1 = Check("autoAnalyze", L.SET_AUTOANALYZE)
-    local c2 = Check("tooltips", L.SET_TOOLTIP, c1)
-    local c3 = Check("includeVendor", L.SET_INCLUDEVENDOR, c2)
+    local s1 = Widgets.Check(sf, "autoAnalyze", L.SET_AUTOANALYZE)
+    s1:SetPoint("TOPLEFT", sf, "TOPLEFT", 24, -56)
+    local s2 = Widgets.Check(sf, "tooltips", L.SET_TOOLTIP)
+    s2:SetPoint("TOPLEFT", s1, "BOTTOMLEFT", 0, -8)
+    local s3 = Widgets.Check(sf, "includeVendor", L.SET_INCLUDEVENDOR)
+    s3:SetPoint("TOPLEFT", s2, "BOTTOMLEFT", 0, -8)
 
-    local function Slider(key, text, minV, maxV, step, anchorTo, fmtFn)
-      local s = CreateFrame("Slider", "MarketBrainSlider" .. key, sf, "OptionsSliderTemplate")
-      s:SetSize(280, 16)
-      s:SetPoint("TOPLEFT", anchorTo, "BOTTOMLEFT", 10, -30)
-      _G[s:GetName() .. "Text"]:SetText(text)
-      _G[s:GetName() .. "Low"]:SetText(fmtFn and fmtFn(minV) or minV)
-      _G[s:GetName() .. "High"]:SetText(fmtFn and fmtFn(maxV) or maxV)
-      s:SetMinMaxValues(minV, maxV)
-      s:SetValueStep(step)
-      s:SetObeyStepOnDrag(true)
-      s:SetScript("OnValueChanged", function(self, v)
-        MarketBrain.Config.Set(key, v)
-        _G[self:GetName() .. "Text"]:SetText(text .. ": " .. (fmtFn and fmtFn(v) or v))
-      end)
-      sf[key .. "Slider"] = s
-      return s
-    end
-    Slider("minRoi", L.FILTER_MINROI, 0, 100, 5, c3)
-    Slider("minProfitPerUnit", L.FILTER_MINPROFIT, 0, 100000, 100, sf.minRoiSlider, function(v) return Util.Money(v, true) end)
-    Slider("minAuctions", L.SET_MINSTOCK, 1, 20, 1, sf.minProfitPerUnitSlider)
+    local q1 = Widgets.Slider(sf, "minRoi", L.FILTER_MINROI, 0, 100, 5, nil, function() RenderRows() end)
+    q1:SetPoint("TOPLEFT", s3, "BOTTOMLEFT", 4, -26)
+    local q2 = Widgets.Slider(sf, "minProfitPerUnit", L.FILTER_MINPROFIT, 0, 100000, 500, function(v) return Util.Money(v, true) end, function() RenderRows() end)
+    q2:SetPoint("TOPLEFT", q1, "BOTTOMLEFT", 0, -26)
+    local q3 = Widgets.Slider(sf, "minAuctions", L.SET_MINSTOCK, 1, 20, 1, nil, function() RenderRows() end)
+    q3:SetPoint("TOPLEFT", q2, "BOTTOMLEFT", 0, -26)
+    local q4 = Widgets.Slider(sf, "maxRows", L.FILTER_LIMIT, 10, 200, 10, nil, function() RenderRows() end)
+    q4:SetPoint("TOPLEFT", q3, "BOTTOMLEFT", 0, -26)
 
     sf.applyRefresh = function()
-      sf.autoAnalyzeCheck:SetChecked(MarketBrain.Config.Get("autoAnalyze"))
-      sf.tooltipsCheck:SetChecked(MarketBrain.Config.Get("tooltips"))
-      sf.includeVendorCheck:SetChecked(MarketBrain.Config.Get("includeVendor"))
-      sf.minRoiSlider:SetValue(MarketBrain.Config.Get("minRoi"))
-      sf.minProfitPerUnitSlider:SetValue(MarketBrain.Config.Get("minProfitPerUnit"))
-      sf.minAuctionsSlider:SetValue(MarketBrain.Config.Get("minAuctions"))
+      s1:Refresh(); s2:Refresh(); s3:Refresh()
+      q1:Refresh(); q2:Refresh(); q3:Refresh(); q4:Refresh()
     end
+
+    -- Reset to defaults
+    local reset = CreateFrame("Button", nil, sf, "UIPanelButtonTemplate")
+    reset:SetText(L.BTN_RESET)
+    reset:SetSize(150, 22)
+    reset:SetPoint("BOTTOM", sf, "BOTTOM", 0, 16)
+    reset:SetScript("OnClick", function()
+      for k, v in pairs(MarketBrain.Config.DEFAULTS) do MarketBrain.Config.Set(k, v) end
+      sf.applyRefresh()
+      RenderRows()
+      Util.Message(L.RESET_DONE)
+    end)
+
+
     MarketBrain.UI.settingsFrame = sf
   end
   if sf:IsShown() then sf:Hide() else sf:applyRefresh(); sf:Show() end

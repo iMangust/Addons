@@ -196,6 +196,8 @@ end)
 
 --------------------------------------------------------------------------------
 -- Slash command /mb (primary) + /marketbrain (alias)
+-- The handler is exposed as MarketBrain.Init.RunCommand so every UI button
+-- duplicates a slash command through exactly one code path.
 --------------------------------------------------------------------------------
 SLASH_MARKETBRAIN1 = "/mb"
 SLASH_MARKETBRAIN2 = "/marketbrain"
@@ -207,7 +209,7 @@ local function Split(input)
   return cmd:lower(), rest
 end
 
-SlashCmdList["MARKETBRAIN"] = function(input)
+local function Handler(input)
   local cmd, rest = Split(input)
 
   if cmd == "scan" then
@@ -269,6 +271,11 @@ SlashCmdList["MARKETBRAIN"] = function(input)
     print(L.COMMANDS_HELP)
   end
 end
+
+-- Single entry point shared by the slash command and every UI button.
+Init.RunCommand = Handler
+
+SlashCmdList["MARKETBRAIN"] = function(input) Handler(input) end
 
 --------------------------------------------------------------------------------
 -- Startup

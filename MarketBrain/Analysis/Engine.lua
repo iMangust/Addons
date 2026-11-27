@@ -215,6 +215,10 @@ function Engine.Analyze()
 
   local maxRows = ConfigVal("maxRows") or 60
   for _, listName in ipairs({ "buyCheap", "sellHigh", "arb", "vendor" }) do
+    -- precompute total profit so the UI can sort by it
+    for _, d in ipairs(res[listName]) do
+      d.total = (d.profit or 0) * math.max(d.units or 1, 1)
+    end
     if #res[listName] > maxRows then
       for i = #res[listName], maxRows + 1, -1 do res[listName][i] = nil end
     end
