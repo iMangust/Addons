@@ -14,6 +14,59 @@ local function ItemIDFromLink(link)
   return MarketBrain.Util.ItemIDFromLink(link)
 end
 
+-- WoW Forever client quirks: some classic APIs are missing or renamed.
+-- Probe them at runtime instead of calling blindly (this caused
+-- "attempt to call a nil value" crashes on the client).
+local function NumMerchantItems()
+  if GetNumMerchantItems then
+    local ok, n = pcall(GetNumMerchantItems)
+    if ok then return tonumber(n) or 0 end
+  elseif C_Merchant then
+    if C_Merchant.GetNumMerchantItems then
+      local ok, n = pcall(C_Merchant.GetNumMerchantItems)
+      if ok then return tonumber(n) or 0 end
+    elseif C_Merchant.GetNumItems then
+      local ok, n = pcall(C_Merchant.GetNumItems)
+      if ok then return tonumber(n) or 0 end
+    end
+  end
+  return 0
+end
+
+local function MerchantItemLink(index)
+  if GetMerchantItemLink then
+    local ok, link = pcall(GetMerchantItemLink, index)
+    if ok then return link end
+  elseif C_Merchant and C_Merchant.GetMerchantItemLink then
+    local ok, link = pcall(C_Merchant.GetMerchantItemLink, index)
+    if ok then return link end
+  end
+  return nil
+end
+
+local function MerchantItemPrice(index)
+  -- Classic: GetMerchantItemPrice(slot[, quantity]) -> price, ...
+  if GetMerchantItemPrice then
+    local ok, price = pcall(GetMerchantItemPrice, index)
+    if ok and price and price > 0 then return price end
+  end
+  if GetMerchantItemCostInfo then
+    local ok, _, cost = pcall(GetMerchantItemCostInfo, index)
+    if ok and cost and cost > 0 then return cost end
+  end
+  if C_Merchant and C_Merchant.GetMerchantItemCostInfo then
+    local ok, info = pcall(C_Merchant.GetMerchantItemCostInfo, index)
+    if ok and type(info) == "table" and info.cost and info.cost > 0 then return info.cost end
+  end
+  return nil
+end
+
+local function NumBagFrames()
+  if NUM_BAG_FRAMES then return NUM_BAG_FRAMES end
+  if NUM_CONTAINER_FRAMES then return NUM_CONTAINER_FRAMES end
+  return 4
+end
+
 --------------------------------------------------------------------------------
 -- Capture from an open merchant frame
 --------------------------------------------------------------------------------
@@ -22,12 +75,11 @@ function VendorCache.CaptureMerchant()
 
   -- Items the vendor SELLS to us (merchant inventory)
   if MerchantFrame then
-    for i = 1, GetNumMerchantItems() or 0 do
-      local link = GetMerchantItemLink(i)
+    for i = 0, NumMerchantItems() - 1 do
+      local link = MerchantItemLink(i)
       local itemID = ItemIDFromLink(link)
       if itemID then
-        local cost = GetMerchantItemCostInfo and select(2, GetMerchantItemCostInfo(i)) or nil
-        local price = GetMerchantItemPrice and GetMerchantItemPrice(i) or cost
+        local price = MerchantItemPrice(i)
         local entry = VendorCache.GetOrCreate(itemID, link)
         if price and price > 0 then
           entry.vendored = price
@@ -39,12 +91,12 @@ function VendorCache.CaptureMerchant()
 
     -- What the vendor BUYS from us: iterate our bags via GetItemInfo sell price
     -- (GetItemInfo returns sell price as the 11th value once the tooltip data is loaded)
-    for bag = 0, NUM_BAG_FRAMES or 4 do
-      if bag == 0 or GetContainerNumSlots(bag) then
-        local slots = (bag == 0 and GetContainerNumSlots(0)) or GetContainerNumSlots(bag)
-        for slot = 1, slots or 0 do
-          local link = GetContainerItemLink(bag, slot)
-          local itemID = ItemIDFromLink(link)
+    for bag = 0, NumBagFrames() do
+      local ok, slots = pcall(GetContainerNumSlots, bag)
+      if ok and slots then
+        for slot = 1, slots do
+          local lok, link = pcall(GetContainerItemLink, bag, slot)
+          local itemID = lok and ItemIDFromLink(link) or nil
           if itemID then
             local sell = MarketBrain.Util.VendorSellPrice(itemID)
             if sell and sell > 0 then
@@ -75,7 +127,10 @@ end
 function VendorCache.GetOrCreate(itemID, link)
   local e = VendorCache.Items[itemID]
   if not e then
-    local name, _, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfoInstant(itemID)
+    local name, _, quality, _, _, icon
+    if MarketBrain.Util and MarketBrain.Util.ItemInfoInstantSafe then
+      name, _, quality, _, _, icon = MarketBrain.Util.ItemInfoInstantSafe(itemID)
+    end
     e = { id = itemID, name = name or MarketBrain.Util.NameFromLink(link), quality = quality or 0, icon = icon }
     VendorCache.Items[itemID] = e
   end

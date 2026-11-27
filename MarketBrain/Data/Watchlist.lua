@@ -15,7 +15,7 @@ function Watchlist.Add(itemID, name, icon)
   w[tostring(itemID)] = {
     id = itemID,
     name = name or GetItemInfo(itemID),
-    icon = icon or select(10, C_Item.GetItemInfoInstant(itemID)),
+    icon = icon or select(10, MarketBrain.Util.ItemInfoInstantSafe(itemID)),
     added = time(),
   }
   MarketBrain.Events.Fire(MarketBrain.Events.WATCH_CHANGED)
