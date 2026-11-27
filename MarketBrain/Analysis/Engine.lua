@@ -273,6 +273,7 @@ function Engine.Analyze()
   end
 
   Engine.saveHistory()
+  Engine.detectOpportunities(res)
   if MarketBrain.MoneyFlow then
     MarketBrain.MoneyFlow.RecordDaily()
     MarketBrain.MoneyFlow.Analyze()
@@ -335,6 +336,52 @@ function Engine.TopSummary(limit)
   local trimmed = {}
   for i = 1, math.min(limit * 2, #out) do trimmed[i] = out[i] end
   return trimmed
+end
+
+--------------------------------------------------------------------------------
+-- Opportunity alerts: notify about NEW high-value deals between scans.
+-- Compares current results with the previously announced set so you get pinged
+-- only when fresh money appears (not spam on every re-analysis).
+--------------------------------------------------------------------------------
+local ANNOUNCE_COOLDOWN = 30 * 60 -- don't ping the same item more often than 30 min
+
+function Engine.detectOpportunities(res)
+  MARKETBRAIN_DB = MARKETBRAIN_DB or {}
+  local seen = MARKETBRAIN_DB.announced
+  if not seen then seen = {}; MARKETBRAIN_DB.announced = seen end
+  local now = time()
+
+  -- prune stale entries (>24h)
+  for k, ts in pairs(seen) do
+    if now - ts > 86400 then seen[k] = nil end
+  end
+
+  local candidates = {}
+  for _, d in ipairs(res.arb or {})   do candidates[#candidates+1] = { tag = L and "⇄" or "<->", deal = d } end
+  for _, d in ipairs(res.buyCheap or {}) do
+    if (d.roi or 0) >= 50 then candidates[#candidates+1] = { tag = "▼", deal = d } end
+  end
+  for _, d in ipairs(res.vendor or {}) do
+    if (d.roi or 0) >= 50 then candidates[#candidates+1] = { tag = "⚒", deal = d } end
+  end
+
+  table.sort(candidates, function(a, b) return (a.deal.profit or 0) > (b.deal.profit or 0) end)
+
+  local Util = MarketBrain.Util
+  local announced = 0
+  for _, c in ipairs(candidates) do
+    if announced >= 3 then break end
+    local d = c.deal
+    local key = tostring(d.id) .. "|" .. tostring(d.from or d.hub)
+    if not seen[key] then
+      seen[key] = now
+      announced = announced + 1
+      if Util and Util.Message then
+        Util.Message(string.format("%s %s |cffffd100+%s|r (%.0f%%)",
+          c.tag, d.name or "?", Util.Money(d.profit, true), d.roi or 0))
+      end
+    end
+  end
 end
 
 return Engine

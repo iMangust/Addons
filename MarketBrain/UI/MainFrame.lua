@@ -89,12 +89,12 @@ local TABS = {
     sortMap = { COL_MIN = "min", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
   { key = "vendor",   icon = "INV_Misc_PouchTravelers", label = function() return L.TAB_VENDOR end,    columns = { "COL_ITEM", "COL_MIN", "COL_VENDORS", "COL_PROFIT", "COL_ROI", "COL_TOTAL" },
     sortMap = { COL_MIN = "min", COL_VENDORS = "vendor", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
-  { key = "cashflow", icon = "INV_Misc_Coin_17", label = function() return L.TAB_CASHFLOW end,  columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_PROFIT", "COL_ROI", "COL_SPEED" },
+  { key = "cashflow", icon = "INV_Misc_Coin_17", label = function() return L.TAB_CASHFLOW end,  columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_PROFIT", "COL_ROI", "COL_SPEED" },
     sortMap = { COL_MIN = "min", COL_AVG = "avg", COL_PROFIT = "profit", COL_ROI = "roi", COL_SPEED = "perDay" } },
-  { key = "moving",   icon = "INV_Inscription_Tradesome04", label = function() return L.TAB_MOVING end, columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_TREND", "COL_PROFIT", "COL_ROI" },
-    sortMap = { COL_MIN = "min", COL_TREND = "trend3", COL_PROFIT = "profit", COL_ROI = "roi" } },
-  { key = "lowStock", icon = "INV_Misc_Bag_11", label = function() return L.TAB_LOWSTOCK end,   columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_DEALS", "COL_ROI" },
-    sortMap = { COL_MIN = "min", COL_DEALS = "count", COL_ROI = "roi" } },
+  { key = "moving",   icon = "INV_Inscription_Tradesome04", label = function() return L.TAB_MOVING end, columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_TREND", "COL_PROFIT", "COL_ROI", "COL_TOTAL_UNITS" },
+    sortMap = { COL_MIN = "min", COL_TREND = "trend3", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL_UNITS = "profit" } },
+  { key = "lowStock", icon = "INV_Misc_Bag_11", label = function() return L.TAB_LOWSTOCK end,   columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_DEALS", "COL_ROI", "COL_TOTAL_UNITS" },
+    sortMap = { COL_MIN = "min", COL_DEALS = "count", COL_ROI = "roi", COL_TOTAL_UNITS = "count" } },
   { key = "sniper",   icon = "INV_Misc_QuestionMark", label = function() return L.TAB_SNIPER end,      columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_EXPIRES", "COL_PROFIT" },
     sortMap = { COL_MIN = "min", COL_EXPIRES = "expiresIn", COL_PROFIT = "profit" } },
   { key = "watch",    icon = "INV_Misc_Note_01", label = function() return L.TAB_WATCH end,     columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_AGE" },
@@ -111,11 +111,25 @@ local filtered = {}
 --------------------------------------------------------------------------------
 -- Filtering, sorting & rendering
 --------------------------------------------------------------------------------
-local SORT_FIELDS = { profit = true, roi = true, min = true, max = true, avg = true, count = true, units = true }
+local SORT_FIELDS = { profit = true, roi = true, min = true, max = true, avg = true, count = true,
+                      units = true, perDay = true, trend3 = true, expiresIn = true }
 local sortState = {} -- [tabKey] = { field = "roi", desc = true }
 
+-- sensible default sort per tab (money-making priority)
+local TAB_DEFAULT_SORT = {
+  buyCheap = { field = "roi", desc = true },
+  sellHigh = { field = "profit", desc = true },
+  arb      = { field = "profit", desc = true },
+  vendor   = { field = "roi", desc = true },
+  cashflow = { field = "perDay", desc = true },
+  moving   = { field = "trend3", desc = true },
+  lowStock = { field = "roi", desc = true },
+  sniper   = { field = "expiresIn", desc = false }, -- most urgent first
+  watch    = { field = "min", desc = false },
+}
+
 local function currentSort()
-  return sortState[activeTab] or { field = "roi", desc = true }
+  return sortState[activeTab] or TAB_DEFAULT_SORT[activeTab] or { field = "roi", desc = true }
 end
 
 local function setSort(field)
@@ -129,6 +143,11 @@ local function dealHubs(deal)
   -- which hub(s) a deal relates to (for the hub filter chips)
   if deal.from then return deal.from, deal.to end
   if deal.hub then return deal.hub end
+  -- vendor deals may carry only entry-level hub info; fall back to any hub with data
+  local entry = MarketBrain.Scanner and MarketBrain.Scanner.Items[deal.id]
+  if entry then
+    for h in pairs(entry.hubs or {}) do return h end
+  end
   return nil
 end
 
@@ -254,6 +273,11 @@ local function fmtCell(deal, colKey, tabKey)
     if e <= 0 then return "-" end
     if e < 3600 then return string.format("|cffff8844%dм|r", math.floor(e/60)) end
     return string.format("%dч", math.floor(e/3600))
+  elseif colKey == "COL_TOTAL_UNITS" then
+    -- estimated total profit for buying out ALL cheap lots at this hub
+    local perUnit = deal.profit or 0
+    local avail = (deal.count or 1) * math.max(deal.units or 1, 1)
+    return fmtMoneyColor(perUnit * avail)
   end
   return ""
 end
@@ -264,6 +288,8 @@ local function fmtMoneyColor(v)
   if v and v >= 1000000 then return "|cffffd100" .. s .. "|r" end   -- 1g+ gold
   return "|cffaaaaaa" .. s .. "|r"
 end
+
+-- (hubLabel is defined once above, near knownHubs)
 
 local function RenderRows()
   rebuildFiltered()
@@ -326,6 +352,22 @@ local function RenderRows()
     frame.EmptyText:Show()
   else
     frame.EmptyText:Hide()
+  end
+
+  -- Money summary strip: how much gold is actually on the table right now
+  if frame.MoneySummary then
+    local totalPotential, bestPerDay = 0, 0
+    for _, deal in ipairs(filtered) do
+      local perUnit = deal.profit or 0
+      local availUnits = (deal.count or 1) * math.max(deal.units or 1, 1)
+      if perUnit > 0 then totalPotential = totalPotential + perUnit * availUnits end
+      if (deal.perDay or 0) > bestPerDay then bestPerDay = deal.perDay end
+    end
+    local txt = string.format("|cffffd100%s|r %s", Util.Money(totalPotential, true), L.SUMMARY_TOTAL or "потенциал на этой вкладке")
+    if bestPerDay > 0 then
+      txt = txt .. string.format("  |cff66ff66| %s %.1f|r", L.COL_SPEED, bestPerDay / 10000)
+    end
+    frame.MoneySummary:SetText(txt)
   end
 
   MarketBrain.UI.UpdateFilterInfo()
@@ -810,6 +852,11 @@ function MarketBrain.UI.CreateMainFrame()
   frame.EmptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   frame.EmptyText:SetPoint("CENTER", scroll, "CENTER", 0, 40)
   frame.EmptyText:SetJustifyH("CENTER")
+
+  -- Money summary strip (bottom of the list): potential gold on this tab
+  frame.MoneySummary = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  frame.MoneySummary:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", -18, 6)
+  frame.MoneySummary:SetJustifyH("LEFT")
 
   frame.FooterNote = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   frame.FooterNote:SetPoint("BOTTOMLEFT", 16, 12)
