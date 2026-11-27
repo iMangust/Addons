@@ -359,8 +359,33 @@ end)
 
 -- Auctionator may load AFTER us (load order isn't guaranteed by Dependencies at
 -- runtime in all clients), so keep trying to register hooks until it succeeds.
-local hookTimer = C_Timer.NewTicker(2, function()
-  if Init.RegisterAuctionatorHooks() then
-    hookTimer:Cancel()
-  end
-end)
+-- NOTE: do NOT reference the `hookTimer` local from inside its own callback —
+-- if C_Timer.NewTicker errors/returns early the global stays nil and the ticker
+-- body throws "attempt to index global 'hookTimer' (a nil value)". Use a named
+-- local function + on-tick self-cancellation instead.
+local hookTicker = nil
+local function stopHookTicker()
+  if not hookTicker then return end
+  local t = hookTicker
+  hookTicker = nil
+  if t.Cancel then t:Cancel() elseif t.Stop then t:Stop() end
+end
+local function hookTick()
+  -- RegisterAuctionatorHooks returns false while Auctionator is still missing;
+  -- pcall guards against errors from its EventBus API differences.
+  local ok, registered = pcall(Init.RegisterAuctionatorHooks)
+  if ok and registered then stopHookTicker() end
+end
+hookTicker = C_Timer.NewTicker(2, hookTick)
+if not hookTicker then
+  -- Fallback for clients without C_Timer tickers: OnUpdate-based polling frame
+  local elapsed = 0
+  local poller = CreateFrame("Frame")
+  poller:SetScript("OnUpdate", function(self, du)
+    elapsed = elapsed + du
+    if elapsed < 2 then return end
+    elapsed = 0
+    local ok, registered = pcall(Init.RegisterAuctionatorHooks)
+    if ok and registered then self:SetScript("OnUpdate", nil) end
+  end)
+end
