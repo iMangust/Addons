@@ -21,6 +21,7 @@ Data\Watchlist.lua
 Scan\Scanner.lua
 Scan\VendorCache.lua
 Analysis\Engine.lua
+Analysis\MoneyFlow.lua
 UI\Widgets.lua
 UI\MainFrame.lua
 UI\Tooltips.lua

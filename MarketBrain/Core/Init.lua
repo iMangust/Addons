@@ -259,7 +259,27 @@ local function Handler(input)
   elseif cmd == "clear" then
     MarketBrain.Scanner.Reset()
     MarketBrain.Engine.Results = nil
+    if MarketBrain.MoneyFlow then MarketBrain.MoneyFlow.Results = nil end
     Util.Message("Кэш скана очищен.")
+  elseif cmd == "history" then
+    if not MARKETBRAIN_DB or not next(MARKETBRAIN_DB.priceHistory or {}) then
+      Util.Message("История цен пуста. Выполните пару сканов в разные дни — /mb scan")
+      return
+    end
+    local top, n = {}, 0
+    for key, hubs in pairs(MARKETBRAIN_DB.priceHistory) do
+      local entry = MarketBrain.Scanner.Items[tonumber(key)]
+      local tr = MarketBrain.MoneyFlow and MarketBrain.MoneyFlow.TrendPct(tonumber(key), 3)
+      if entry and tr then
+        n = n + 1
+        top[#top+1] = { name = entry.name, trend = tr }
+      end
+    end
+    table.sort(top, function(a, b) return a.trend > b.trend end)
+    Util.Message(("Записей с трендом: %d. Топ роста за 3 дня:"):format(n))
+    for i = 1, math.min(5, #top) do
+      print(string.format("  %s: |cffff6666+%.0f%%|r", top[i].name, top[i].trend))
+    end
   elseif cmd == "help" then
     print(L.COMMANDS_HELP)
   else

@@ -89,9 +89,20 @@ local TABS = {
     sortMap = { COL_MIN = "min", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
   { key = "vendor",   icon = "INV_Misc_PouchTravelers", label = function() return L.TAB_VENDOR end,    columns = { "COL_ITEM", "COL_MIN", "COL_VENDORS", "COL_PROFIT", "COL_ROI", "COL_TOTAL" },
     sortMap = { COL_MIN = "min", COL_VENDORS = "vendor", COL_PROFIT = "profit", COL_ROI = "roi", COL_TOTAL = "total" } },
+  { key = "cashflow", icon = "INV_Misc_Coin_17", label = function() return L.TAB_CASHFLOW end,  columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_PROFIT", "COL_ROI", "COL_SPEED" },
+    sortMap = { COL_MIN = "min", COL_AVG = "avg", COL_PROFIT = "profit", COL_ROI = "roi", COL_SPEED = "perDay" } },
+  { key = "moving",   icon = "INV_Inscription_Tradesome04", label = function() return L.TAB_MOVING end, columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_TREND", "COL_PROFIT", "COL_ROI" },
+    sortMap = { COL_MIN = "min", COL_TREND = "trend3", COL_PROFIT = "profit", COL_ROI = "roi" } },
+  { key = "lowStock", icon = "INV_Misc_Bag_11", label = function() return L.TAB_LOWSTOCK end,   columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_DEALS", "COL_ROI" },
+    sortMap = { COL_MIN = "min", COL_DEALS = "count", COL_ROI = "roi" } },
+  { key = "sniper",   icon = "INV_Misc_QuestionMark", label = function() return L.TAB_SNIPER end,      columns = { "COL_ITEM", "COL_HUB", "COL_MIN", "COL_AVG", "COL_EXPIRES", "COL_PROFIT" },
+    sortMap = { COL_MIN = "min", COL_EXPIRES = "expiresIn", COL_PROFIT = "profit" } },
   { key = "watch",    icon = "INV_Misc_Note_01", label = function() return L.TAB_WATCH end,     columns = { "COL_ITEM", "COL_MIN", "COL_AVG", "COL_AGE" },
     sortMap = { COL_MIN = "min", COL_AVG = "avg" } },
 }
+
+-- MoneyFlow tabs read from MarketBrain.MoneyFlow.Results instead of Engine.Results
+local MF_TABS = { cashflow = true, moving = true, lowStock = true, sniper = true }
 
 local frame, scrollChild, scroll, headerBtns, rowsPool = nil, nil, nil, {}, {}
 local activeTab = "buyCheap"
@@ -126,8 +137,15 @@ local function matchesSearch(deal, query)
   return deal.name and deal.name:lower():find(query, 1, true) ~= nil
 end
 
+local function resultsForTab(key)
+  if MF_TABS[key] then
+    return MarketBrain.MoneyFlow and MarketBrain.MoneyFlow.Results or nil
+  end
+  return MarketBrain.Engine.Results
+end
+
 local function rebuildFiltered()
-  local res = MarketBrain.Engine.Results
+  local res = resultsForTab(activeTab)
   filtered = {}
   if not res then return end
   local query = (frame.SearchBox:GetText() or ""):lower()
@@ -221,6 +239,21 @@ local function fmtCell(deal, colKey, tabKey)
       if deal.delta > 0 then return "|cffff6666" .. L.PRICE_UP .. "|r" else return "|cff66ff66" .. L.PRICE_DOWN .. "|r" end
     end
     return L.TODAY
+  elseif colKey == "COL_HUB" then
+    return hubLabel(deal.hub)
+  elseif colKey == "COL_SPEED" then
+    local g = (deal.perDay or 0) / 10000
+    if g >= 1 then return string.format("|cffffd100%.1f|r", g) end
+    return string.format("%.2f", g)
+  elseif colKey == "COL_TREND" then
+    local t = deal.trend3 or 0
+    if t >= 0 then return string.format("|cffff6666+%.0f%%|r", t) end
+    return string.format("|cff66ff66%.0f%%|r", t)
+  elseif colKey == "COL_EXPIRES" then
+    local e = deal.expiresIn or 0
+    if e <= 0 then return "-" end
+    if e < 3600 then return string.format("|cffff8844%dм|r", math.floor(e/60)) end
+    return string.format("%dч", math.floor(e/3600))
   end
   return ""
 end
@@ -335,7 +368,7 @@ local function UpdateTabHighlight()
       local active = (t.key == activeTab)
       btn.underline:SetShown(active)
       btn.text:SetTextColor(active and 1 or 0.65, active and 0.82 or 0.65, active and 0 or 0.55)
-      btn.count:SetText(tostring(#(MarketBrain.Engine.Results and MarketBrain.Engine.Results[t.key] or {})))
+      local rsrc = resultsForTab(t.key); btn.count:SetText(tostring(rsrc and #rsrc[t.key] or 0))
       btn.count:SetTextColor(active and 1 or 0.5, active and 0.9 or 0.5, active and 0.4 or 0.5)
     end
   end
@@ -383,6 +416,7 @@ local COMMAND_BUTTONS = {
   { cmd = "analyze",text = function() return L.BTN_ANALYZE end },
   { cmd = "sync",   text = function() return L.BTN_SYNC end },
   { cmd = "clear",  text = function() return L.BTN_CLEAR end },
+  { cmd = "history",text = function() return L.TAB_LOG end },
   { cmd = "help",   text = "?" },
 }
 
@@ -822,7 +856,7 @@ end
 --------------------------------------------------------------------------------
 function MarketBrain.UI.UpdateFilterInfo()
   if not frame or not frame.FilterInfo then return end
-  local total = MarketBrain.Engine.Results and #(MarketBrain.Engine.Results[activeTab] or {}) or 0
+  local rsrc = resultsForTab(activeTab); local total = rsrc and #(rsrc[activeTab] or {}) or 0
   frame.FilterInfo:SetText(string.format(L.FILTER_SHOWN, #filtered, total))
 end
 

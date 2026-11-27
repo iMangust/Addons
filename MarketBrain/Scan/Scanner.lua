@@ -20,13 +20,13 @@ Scanner.Progress = 0
 local MAX_LOTS_PER_SCAN = 15000 -- safety cap
 
 local function NewHubStats()
-  return { min = nil, max = nil, sum = 0, count = 0, units = 0, lastUpdate = 0, bestLink = nil }
+  return { min = nil, max = nil, sum = 0, count = 0, units = 0, lastUpdate = 0, bestLink = nil, ageSamples = {}, expiringSoon = false }
 end
 
 -- Auctionator's price DB stores per-UNIT prices (it divides stack buyouts by
 -- available quantity during its scans), so RecordLot normalises everything to
 -- unit prices too — cross-source comparisons stay consistent.
-local function RecordLot(hubKey, itemID, link, stackSize, buyout, available)
+local function RecordLot(hubKey, itemID, link, stackSize, buyout, available, remainingSec)
   if not itemID or itemID == 0 then return end
   local entry = Scanner.Items[itemID]
   if not entry then
@@ -50,6 +50,12 @@ local function RecordLot(hubKey, itemID, link, stackSize, buyout, available)
     stats.bestLink = link
   end
   if stats.max == nil or price > stats.max then stats.max = price end
+  -- remaining auction time (index 5 of GetAuctionItemInfo legacy tuple):
+  -- powers the "cash-out time" and sniper analytics in MoneyFlow
+  if remainingSec and remainingSec > 0 then
+    if #stats.ageSamples < 25 then stats.ageSamples[#stats.ageSamples+1] = remainingSec end
+    if remainingSec <= 1800 then stats.expiringSoon = true end
+  end
   stats.lastUpdate = time()
 end
 
@@ -61,15 +67,15 @@ local function ListFieldIndexes()
   local A = _G.Auctionator
   if A and A.Constants and A.Constants.AuctionItemInfo then
     local C = A.Constants.AuctionItemInfo
-    return C.Quantity or 3, C.Buyout or 10, C.ItemID or 17
+    return C.Quantity or 3, C.Buyout or 10, C.ItemID or 17, 5
   end
-  return 3, 10, 17
+  return 3, 10, 17, 5
 end
 
 local function ProcessListView(hubKey)
   local n = GetNumAuctionItems("list")
   if not n or n == 0 then return 0 end
-  local iQty, iBuyout, iItemID = ListFieldIndexes()
+  local iQty, iBuyout, iItemID, iRemaining = ListFieldIndexes()
   local processed = 0
   local limit = math.min(n, MAX_LOTS_PER_SCAN)
   for i = 1, limit do
@@ -81,7 +87,7 @@ local function ProcessListView(hubKey)
       -- Legacy "list" view has no separate Available column; Auctionator uses
       -- Quantity as the available amount too (GroupResultsForDB).
       local itemID = info[iItemID] or MarketBrain.Util.ItemIDFromLink(link)
-      RecordLot(hubKey, itemID, link, stackSize, buyout, stackSize)
+      RecordLot(hubKey, itemID, link, stackSize, buyout, stackSize, info[iRemaining])
       processed = processed + 1
     end
   end

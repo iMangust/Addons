@@ -273,6 +273,10 @@ function Engine.Analyze()
   end
 
   Engine.saveHistory()
+  if MarketBrain.MoneyFlow then
+    MarketBrain.MoneyFlow.RecordDaily()
+    MarketBrain.MoneyFlow.Analyze()
+  end
   Engine.Results = res
   MarketBrain.Events.Fire(MarketBrain.Events.ANALYZED, res)
   return res
