@@ -110,6 +110,22 @@ L.TIP_CMD_SYNC = "Подтянуть цены из базы Auctionator. То ж
 L.TIP_CMD_CLEAR = "Очистить кэш скана и результаты. То же, что /mb clear"
 L.TIP_CMD_HELP = "Список всех команд в чате. То же, что /mb help"
 
+-- Automation (RU defaults)
+L.SET_AUTO_TITLE = "⚙ Авто-режим"
+L.SET_AUTOMODE = "Фоновое обновление цен и автоскан на аукционе"
+L.SET_AUTOPOST = "Очередь авто-размещения продаж (подтверждение кликом)"
+L.SET_AUTOBUY = "Авто-помощник покупок (лут по горячей клавише)"
+L.SET_AUTONOTIFY = "Сообщения в чат при готовности очередей"
+L.SET_AUTOINTERVAL = "Интервал обновления"
+L.SET_AUTORESCAN = "Полный перескан, если данные старше"
+L.SET_AUTOPOSTLIMIT = "Макс. позиций в очереди продаж"
+L.SET_AUTOBUYBUDGET = "Лимит вложений на сделку"
+L.BTN_AUTO_BUY = "⚡ Купить"
+L.BTN_AUTO_POST = "📤 Продать"
+L.BTN_AUTO_BUY_TIP = "Подготовить следующую выгодную покупку: найти лучший лот ниже лимита и выделить его. Покупаете только вы сами кнопкой. То же, что /mb auto next"
+L.BTN_AUTO_POST_TIP = "Подготовить следующую продажу: взять предмет из сумок и подставить цену. Размещаете только вы сами. То же, что /mb auto post"
+L.AUTOBUY_DISABLED = "Авто-помощник выключен. Включите в Настройках → Авто-режим."
+
 if not isRu then
   L.TITLE = "MarketBrain"
   L.SUBTITLE = "Profit aggregator (pairs with Auctionator)"
@@ -202,6 +218,22 @@ L.SPEED_TIP = "Estimated gold per day if flipped quickly"
   L.TIP_CMD_SYNC = "Pull prices from Auctionator's database. Same as /mb sync"
   L.TIP_CMD_CLEAR = "Clear scan cache and results. Same as /mb clear"
   L.TIP_CMD_HELP = "Print all commands to chat. Same as /mb help"
+
+  -- Automation (EN)
+  L.SET_AUTO_TITLE = "⚙ Automation"
+  L.SET_AUTOMODE = "Background price refresh + auto-scan while at the AH"
+  L.SET_AUTOPOST = "Auto-posting queue for sell deals (one-click confirm)"
+  L.SET_AUTOBUY = "Buying assistant (hotkey-prepared snipes)"
+  L.SET_AUTONOTIFY = "Chat messages when queues are ready"
+  L.SET_AUTOINTERVAL = "Refresh interval"
+  L.SET_AUTORESCAN = "Full rescan if data older than"
+  L.SET_AUTOPOSTLIMIT = "Max postings per queue"
+  L.SET_AUTOBUYBUDGET = "Investment cap per deal"
+  L.BTN_AUTO_BUY = "⚡ Buy next"
+  L.BTN_AUTO_POST = "📤 Sell next"
+  L.BTN_AUTO_BUY_TIP = "Prepare the next profitable buy: locate the best lot under the limit and select it. You still click BUY yourself. Same as /mb auto next"
+  L.BTN_AUTO_POST_TIP = "Prepare the next sale: pick up the item from bags and prefill the price. You still post it yourself. Same as /mb auto post"
+  L.AUTOBUY_DISABLED = "Buying assistant is off. Enable it in Settings → Automation."
 end
 
 MarketBrain.L = L

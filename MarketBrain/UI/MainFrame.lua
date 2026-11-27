@@ -457,6 +457,8 @@ local COMMAND_BUTTONS = {
   { cmd = "buy",    text = function() return L.BTN_CMD_QUICK end },
   { cmd = "analyze",text = function() return L.BTN_ANALYZE end },
   { cmd = "sync",   text = function() return L.BTN_SYNC end },
+  { cmd = "auto next", text = function() return L.BTN_AUTO_BUY end, tip = function() return L.BTN_AUTO_BUY_TIP end },
+  { cmd = "auto post", text = function() return L.BTN_AUTO_POST end, tip = function() return L.BTN_AUTO_POST_TIP end },
   { cmd = "clear",  text = function() return L.BTN_CLEAR end },
   { cmd = "history",text = function() return L.TAB_LOG end },
   { cmd = "help",   text = "?" },
@@ -488,7 +490,7 @@ local function BuildCommandBar(parent)
     else b:SetPoint("LEFT", bar, "LEFT", 0, 0) end
     b:SetScript("OnClick", function() RunCmd(def.cmd) end)
     b.tooltipTitle = "/mb " .. def.cmd
-    b.tooltipText = L["TIP_CMD_" .. def.cmd:upper()] or ""
+    b.tooltipText = (def.tip and def.tip()) or L["TIP_CMD_" .. def.cmd:upper()] or ""
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:SetText("|cffffff88" .. self.tooltipTitle .. "|r", 1, 1, 1)
@@ -1031,7 +1033,7 @@ function MarketBrain.UI.ToggleSettings()
   local sf = MarketBrain.UI.settingsFrame
   if not sf then
     sf = CreateFrame("Frame", "MarketBrainSettingsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-    sf:SetSize(420, 360)
+    sf:SetSize(430, 560)
     sf:SetPoint("CENTER")
     sf:SetMovable(true); sf:EnableMouse(true)
     sf:RegisterForDrag("LeftButton")
@@ -1068,9 +1070,46 @@ function MarketBrain.UI.ToggleSettings()
     local q4 = Widgets.Slider(sf, "maxRows", L.FILTER_LIMIT, 10, 200, 10, nil, function() RenderRows() end)
     q4:SetPoint("TOPLEFT", q3, "BOTTOMLEFT", 0, -26)
 
+    -- Automation section
+    local autoTitle = Widgets.SectionTitle(sf, L.SET_AUTO_TITLE or "Авто-режим")
+    autoTitle:SetPoint("TOPLEFT", q4, "BOTTOMLEFT", -4, -22)
+
+    local a1 = Widgets.Check(sf, "autoMode", L.SET_AUTOMODE, function(on)
+      if MarketBrain.Automation then
+        if on then MarketBrain.Automation.Start() else MarketBrain.Automation.Stop() end
+      end
+    end)
+    a1:SetPoint("TOPLEFT", autoTitle, "BOTTOMLEFT", 8, -6)
+    local a2 = Widgets.Check(sf, "autoPost", L.SET_AUTOPOST)
+    a2:SetPoint("TOPLEFT", a1, "BOTTOMLEFT", 0, -8)
+    local a3 = Widgets.Check(sf, "autoBuy", L.SET_AUTOBUY, function(on)
+      if MarketBrain.AutoBuy and on then MarketBrain.AutoBuy.RebuildQueue() end
+    end)
+    a3:SetPoint("TOPLEFT", a2, "BOTTOMLEFT", 0, -8)
+    local a4 = Widgets.Check(sf, "autoNotify", L.SET_AUTONOTIFY)
+    a4:SetPoint("TOPLEFT", a3, "BOTTOMLEFT", 0, -8)
+
+    local a5 = Widgets.Slider(sf, "autoInterval", L.SET_AUTOINTERVAL, 5, 120, 5,
+      function(v) return v .. " мин" end, function()
+        if MarketBrain.Automation:IsEnabled() then MarketBrain.Automation.Start() end
+      end)
+    a5:SetPoint("TOPLEFT", a4, "BOTTOMLEFT", 4, -24)
+    local a6 = Widgets.Slider(sf, "autoRescanHours", L.SET_AUTORESCAN, 2, 24, 1,
+      function(v) return v .. " ч" end)
+    a6:SetPoint("TOPLEFT", a5, "BOTTOMLEFT", 0, -26)
+    local a7 = Widgets.Slider(sf, "autoPostLimit", L.SET_AUTOPOSTLIMIT, 1, 30, 1)
+    a7:SetPoint("TOPLEFT", a6, "BOTTOMLEFT", 0, -26)
+    local a8 = Widgets.Slider(sf, "autoBuyBudget", L.SET_AUTOBUYBUDGET, 0, 1000000, 10000,
+      function(v) return v == 0 and "∞" or Util.Money(v, true) end, function()
+        if MarketBrain.AutoBuy then MarketBrain.AutoBuy.RebuildQueue() end
+      end)
+    a8:SetPoint("TOPLEFT", a7, "BOTTOMLEFT", 0, -26)
+
     sf.applyRefresh = function()
       s1:Refresh(); s2:Refresh(); s3:Refresh()
       q1:Refresh(); q2:Refresh(); q3:Refresh(); q4:Refresh()
+      a1:Refresh(); a2:Refresh(); a3:Refresh(); a4:Refresh()
+      a5:Refresh(); a6:Refresh(); a7:Refresh(); a8:Refresh()
     end
 
     -- Reset to defaults

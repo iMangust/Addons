@@ -6,7 +6,7 @@ local Util = MarketBrain.Util
 local L = MarketBrain.L
 local Events = MarketBrain.Events
 
-Init = {}
+local Init = {}
 MarketBrain.Init = Init
 
 Init.Ready = false
@@ -261,6 +261,30 @@ local function Handler(input)
     MarketBrain.Engine.Results = nil
     if MarketBrain.MoneyFlow then MarketBrain.MoneyFlow.Results = nil end
     Util.Message("Кэш скана очищен.")
+  elseif cmd == "auto" then
+    -- automation master switch: /mb auto on|off|status|next|post
+    local sub = rest:lower()
+    local Automation = MarketBrain.Automation
+    if sub == "on" then
+      Automation.SetEnabled(true)
+    elseif sub == "off" then
+      Automation.SetEnabled(false)
+      Util.Message("Авто-режим выключен.")
+    elseif sub == "next" then
+      if MarketBrain.AutoBuy then MarketBrain.AutoBuy.ArmNext() end
+    elseif sub == "post" then
+      if Automation then Automation.NextPosting() end
+    else
+      Util.Message(("Авто-режим: %s | Размещение: %s | Покупки: %s | Очередь сделок: %d | Очередь размещения: %d")
+        :format(Automation.IsEnabled() and "|cffffa500вкл|r" or "|cff888888выкл|r",
+                MarketBrain.Config.Get("autoPost") and "вкл" or "выкл",
+                MarketBrain.Config.Get("autoBuy") and "вкл" or "выкл",
+                #(MarketBrain.AutoBuy and MarketBrain.AutoBuy.Queue or {}),
+                #Automation.PostQueue))
+      print("|cffffff00/mb auto on|r — фоновое обновление + анализ по таймеру")
+      print("|cffffff00/mb auto next|r — подготовить следующую выгодную покупку (горячая клавиша)")
+      print("|cffffff00/mb auto post|r — подготовить следующую продажу к размещению")
+    end
   elseif cmd == "history" then
     if not MARKETBRAIN_DB or not next(MARKETBRAIN_DB.priceHistory or {}) then
       Util.Message("История цен пуста. Выполните пару сканов в разные дни — /mb scan")
@@ -326,6 +350,8 @@ startupFrame:SetScript("OnEvent", function(self, event, addonName)
   MarketBrain.VendorCache.MergeAuctionator()
 
   if MarketBrain.Minimap then MarketBrain.Minimap.Init() end
+  if MarketBrain.AutoBuy then MarketBrain.AutoBuy.Init() end
+  if MarketBrain.Automation then MarketBrain.Automation.Init() end
 
   Init.Ready = true
   Util.Message("|cff66ff66готов!|r Работаем в паре с Auctionator. Напишите |cffffff00/mb|r для списка команд.")

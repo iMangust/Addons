@@ -22,6 +22,8 @@ Scan\Scanner.lua
 Scan\VendorCache.lua
 Analysis\Engine.lua
 Analysis\MoneyFlow.lua
+Core\AutoBuy.lua
+Core\Automation.lua
 UI\Widgets.lua
 UI\MainFrame.lua
 UI\Tooltips.lua

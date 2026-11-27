@@ -13,6 +13,16 @@ Config.DEFAULTS = {
   maxRows = 60,            -- rows shown per tab
   ahDepositRate = 0.05,    -- auction house deposit (5% buyout posted, WoW Forever cata-ish rates vary)
   quickScanCategories = true, -- quick scan browses common categories instead of everything
+
+  -- Automation (all opt-in; nothing buys or posts without a player click)
+  autoMode = false,        -- background scheduler: periodic sync + analyze
+  autoInterval = 15,       -- minutes between passive refreshes
+  autoRescanHours = 6,     -- full rescan cadence while standing at an AH
+  autoPost = false,        -- queue sell-high deals for one-click posting
+  autoPostLimit = 10,      -- max postings prepared per queue
+  autoBuy = false,         -- sniping assistant (hotkey-prepared purchases)
+  autoBuyBudget = 0,       -- copper cap per deal for the queue (0 = no cap)
+  autoNotify = true,       -- chat messages when queues are ready
 }
 
 function Config.Get(key)
