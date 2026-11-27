@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: MarketBrain — Агрегатор выгодных сделок
+## Title-enUS: MarketBrain - Profit Aggregator
+## Version: 1.0.0
+## Author: MarketBrain
+## Notes: Работает в паре с Auctionator. Анализирует аукцион (все хабы Вечности), ищет, что выгодно купить дёшево и продать дорого: между серверными аукционами (Оргриммар/Бухта) и вендорам.
+## Notes-ruRU: Работает в паре с Auctionator. Анализирует аукцион (все хабы Вечности), ищет, что выгодно купить дёшево и продать дорого: между аукционами (Оргриммар/Бухта) и вендорам.
+## SavedVariables: MARKETBRAIN_DB
+## OptionalDeps: Auctionator
+## Dependencies: Auctionator
+## IconTexture: Interface\AddOns\MarketBrain\Assets\Icon
+## X-Category: Auction/Economy
+## X-Credits: Built on top of the Auctionator API
+
+Embeds.xml
+
+Core\Util.lua
+Core\Config.lua
+Core\Events.lua
+Data\Watchlist.lua
+Scan\Scanner.lua
+Scan\VendorCache.lua
+Analysis\Engine.lua
+UI\MainFrame.xml
+UI\Tooltips.lua
+UI\Minimap.lua
+Core\Init.lua
