@@ -8,7 +8,7 @@ local L = {}
 
 L.TITLE = "MarketBrain"
 L.SUBTITLE = "Агрегатор выгодных сделок (работает с Auctionator)"
-L.COMMANDS_HELP = "|cffffff00/mb scan|r — полный скан всех аукционов\n|cffffff00/mb buy|r — быстрый скан текущего аукциона + анализ\n|cffffff00/mb top|r — открыть окно со сделками\n|cffffff00/mb watch <название>|r — добавить предмет в список слежения\n|cffffff00/mb unwatch <название>|r — убрать из списка слежения\n|cffffff00/mb config|r — настройки\n|cffffff00/mb history|r — топ растущих цен за 3 дня"
+L.COMMANDS_HELP = "|cffffff00/mb scan|r — полный скан всех аукционов\n|cffffff00/mb buy|r — быстрый скан текущего аукциона + анализ\n|cffffff00/mb top|r — открыть окно со сделками\n|cffffff00/mb watch <название>|r — добавить предмет в список слежения\n|cffffff00/mb unwatch <название>|r — убрать из списка слежения\n|cffffff00/mb config|r — настройки\n|cffffff00/mb history|r — топ растущих цен за 3 дня\n|cffffff00/mb status|r — диагностика: загружен ли аддон и что в базе"
 
 -- Tabs
 L.TAB_BUY_CHEAP = "Купить дёшево"
@@ -129,7 +129,7 @@ L.AUTOBUY_DISABLED = "Авто-помощник выключен. Включит
 if not isRu then
   L.TITLE = "MarketBrain"
   L.SUBTITLE = "Profit aggregator (pairs with Auctionator)"
-  L.COMMANDS_HELP = "|cffffff00/mb scan|r — full scan of all auctions\n|cffffff00/mb buy|r — quick scan current AH + analysis\n|cffffff00/mb top|r — open deals window\n|cffffff00/mb watch <item>|r — add item to watchlist\n|cffffff00/mb unwatch <item>|r — remove from watchlist\n|cffffff00/mb config|r — settings\n|cffffff00/mb history|r — top rising prices (3d)"
+  L.COMMANDS_HELP = "|cffffff00/mb scan|r — full scan of all auctions\n|cffffff00/mb buy|r — quick scan current AH + analysis\n|cffffff00/mb top|r — open deals window\n|cffffff00/mb watch <item>|r — add item to watchlist\n|cffffff00/mb unwatch <item>|r — remove from watchlist\n|cffffff00/mb config|r — settings\n|cffffff00/mb history|r — top rising prices (3d)\n|cffffff00/mb status|r — diagnostics: is the addon running?"
   L.TAB_BUY_CHEAP = "Buy cheap"
   L.TAB_SELL_HIGH = "Sell high"
   L.TAB_ARB = "Hub arbitrage"

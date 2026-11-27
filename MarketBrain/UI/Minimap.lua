@@ -17,14 +17,33 @@ function Minimap.Init()
 
   -- NOTE: WoW Forever (TBC-era API) has no "UIToggleButtonTemplate" — inheriting
   -- it throws "Couldn't find inherited node". Create a plain frame instead.
-  local btn = CreateFrame("Button", "MarketBrainMinimapButton", UIParent)
+  local btn = CreateFrame("Button", "MarketBrainMinimapButton", _G.Minimap or UIParent)
   if not btn then return end
   btn:SetSize(32, 32)
 
-  local normal = btn:CreateTexture(nil, "BACKGROUND")
+  -- Visible textured background so the button is unmistakable even without an
+  -- icon asset (WoW Forever may lack Interface/Compartment/LargeIcon-Auctionator).
+  local bg = btn:CreateTexture(nil, "BACKGROUND")
+  bg:SetPoint("CENTER", btn, "CENTER")
+  bg:SetSize(36, 36)
+  bg:SetTexture("Interface/Buttons/Ui-SmallPet-Battleground")
+  bg:SetVertexColor(0.2, 0.8, 1)
+
+  local normal = btn:CreateTexture(nil, "ARTWORK")
   normal:SetAllPoints(btn)
-  normal:SetTexture("Interface/Compartment/LargeIcon-Auctionator")
+  normal:SetTexture("Interface/MINIMAP/UI-Minimap-Background")
   btn:SetNormalTexture(normal)
+
+  local pushed = btn:CreateTexture(nil, "ARTWORK")
+  pushed:SetAllPoints(btn)
+  pushed:SetTexture("Interface/MINIMAP/UI-Minimap-Background")
+  pushed:SetVertexColor(0.6, 0.6, 0.6)
+  btn:SetPushedTexture(pushed)
+
+  local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("CENTER", btn, "CENTER")
+  label:SetText("MB")
+  label:SetTextColor(1, 1, 1)
 
   local highlight = btn:CreateTexture(nil, "OVERLAY")
   highlight:SetPoint("CENTER", btn, "CENTER")

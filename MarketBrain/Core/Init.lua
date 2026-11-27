@@ -285,6 +285,35 @@ local function Handler(input)
       print("|cffffff00/mb auto next|r — подготовить следующую выгодную покупку (горячая клавиша)")
       print("|cffffff00/mb auto post|r — подготовить следующую продажу к размещению")
     end
+  elseif cmd == "status" or cmd == "check" then
+    -- Diagnostics: proves the addon is loaded and shows what it knows.
+    print("|cff33ccffMarketBrain — статус|r")
+    print("  Ядро загружено: |cff66ff66да|r (Ready=" .. tostring(Init.Ready) .. ")")
+    print("  Auctionator обнаружен: " .. (Util.AuctionatorReady() and "|cff66ff66да|r" or "|cffff4444нет|r"))
+    local sc = MarketBrain.Scanner
+    print("  Сканирование сейчас: " .. tostring(sc and sc.Scanning))
+    local items = sc and sc.Items or {}
+    local hubs, lots = {}, 0
+    for _, rec in pairs(items) do
+      if type(rec) == "table" then
+        for hub in pairs(rec.hubs or {}) do hubs[hub] = true end
+        lots = lots + #(rec.lots or {})
+      end
+    end
+    local nh = 0; for _ in pairs(hubs) do nh = nh + 1 end
+    print(("  Предметов в базе: %d | хабов: %d | лотов: %d"):format((next(items) and #items or 0), nh, lots))
+    local res = MarketBrain.Engine and MarketBrain.Engine.Results
+    if res then
+      print(("  Сделок после анализа: купить %d | продать %d | арбитраж %d | вендор %d"):format(
+        #(res.buyCheap or {}), #(res.sellHigh or {}), #(res.arb or {}), #(res.vendor or {})))
+    else
+      print("  Анализ ещё не выполнялся — введите |cffffff00/mb scan|r или нажмите «Скан» в окне.")
+    end
+    print("  Мини-кнопка у миникарты: " .. (MarketBrain.Minimap and MarketBrain.Minimap.Button and "|cff66ff66есть|r" or "|cffff4444не создана|r"))
+    local s = MARKETBRAIN_DB and MARKETBRAIN_DB.settings
+    print("  Авто-режим: " .. (s and s.autoMode and "|cff66ff66включён|r" or "выключен"))
+    MarketBrain.UI.Toggle()
+
   elseif cmd == "history" then
     if not MARKETBRAIN_DB or not next(MARKETBRAIN_DB.priceHistory or {}) then
       Util.Message("История цен пуста. Выполните пару сканов в разные дни — /mb scan")
@@ -351,12 +380,47 @@ startupFrame:SetScript("OnEvent", function(self, event, addonName)
   MarketBrain.VendorCache.LoadFromSaved()
   MarketBrain.VendorCache.MergeAuctionator()
 
-  if MarketBrain.Minimap then MarketBrain.Minimap.Init() end
-  if MarketBrain.AutoBuy then MarketBrain.AutoBuy.Init() end
-  if MarketBrain.Automation then MarketBrain.Automation.Init() end
+  -- Every init is pcall-guarded: one failing module must not abort the rest
+  -- (previously a Minimap error silently killed AutoBuy/Automation init and
+  -- left the addon with zero visible signs of life).
+  local function SafeCall(fn, label)
+    local ok, err = pcall(fn)
+    if not ok then Util.Error(label .. ": " .. tostring(err)) end
+    return ok
+  end
+
+  if MarketBrain.Minimap then SafeCall(MarketBrain.Minimap.Init, "Minimap") end
+  if MarketBrain.AutoBuy then SafeCall(MarketBrain.AutoBuy.Init, "AutoBuy") end
+  if MarketBrain.Automation then SafeCall(MarketBrain.Automation.Init, "Automation") end
+
+  -- Create the main window up-front so it exists even before first command.
+  if MarketBrain.UI and MarketBrain.UI.CreateMainFrame then
+    SafeCall(MarketBrain.UI.CreateMainFrame, "MainFrame")
+  end
 
   Init.Ready = true
-  Util.Message("|cff66ff66готов!|r Работаем в паре с Auctionator. Напишите |cffffff00/mb|r для списка команд.")
+
+  -- === Visible proof the addon is running ===
+  Util.Message("|cff66ff66ЗАГРУЖЕН и работает!|r")
+  print("|cff33ccffMarketBrain:|r мини-кнопка у миникарты (слева внизу от неё). Клик — открывает окно сделок.")
+  print("|cff33ccffMarketBrain:|r команды: |cffffff00/mb top|r — открыть окно, |cffffff00/mb scan|r — скан всех аукционов, |cffffff00/mb status|r — проверка работы, |cffffff00/mb help|r — помощь.")
+
+  -- If Auctionator isn't ready yet, say it once — but stay fully functional
+  -- for manual scans via the legacy AH API.
+  if not Util.AuctionatorReady() then
+    Util.Error(L.AUCTIONATOR_MISSING .. " Часть функций (sync) недоступна, ручной /mb scan работает.")
+  end
+
+  -- On-login reminder only when autoMode is off, so the user always knows
+  -- whether background automation is active.
+  local s = MARKETBRAIN_DB.settings
+  if s and s.autoMode then
+    Util.Message("|cff66ff66Авто-режим ВКЛЮЧЕН|r — фоновые сканы и очередь продаж активны (/mb auto status).")
+  else
+    Util.Message("Авто-режим выключен. Включить: |cffffff00/mb auto on|r или галочки во вкладке «Авто».")
+  end
+
+  -- Self-test command alias: /mb check == /mb status
 end)
 
 -- Auctionator may load AFTER us (load order isn't guaranteed by Dependencies at
