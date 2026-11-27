@@ -639,7 +639,7 @@ local function BuildWatchEditor(parent)
   f.AddTipBtn:SetScript("OnClick", function()
     local id = MarketBrain.Tooltips and MarketBrain.Tooltips.LastHoveredItemID
     if id then
-      local name = (GetItemInfo and select(2, GetItemInfo(id))) or tostring(id)
+      local name = MarketBrain.Util.ItemNameSafe(id) or tostring(id)
       MarketBrain.Watchlist.Add(id, name)
       Util.Message((L.WATCH_ADDED):format(name))
       RenderRows(); UpdateTabHighlight()
@@ -986,11 +986,7 @@ function MarketBrain.UI.RowClicked(deal)
     end
   end
   if not link then
-    if _G.C_Item and C_Item.GetItemInfo then
-      link = select(2, C_Item:GetItemInfo(deal.id))
-    elseif GetItemInfo then
-      link = select(2, GetItemInfo(deal.id))
-    end
+    link = MarketBrain.Util.ItemLinkSafe(deal.id)
   end
   if not link then
     Util.Error("Не удалось получить ссылку на предмет.")

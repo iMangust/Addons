@@ -106,7 +106,49 @@ function Util.ItemInfoInstantSafe(itemID)
   return unpack(results)
 end
 
--- Single-value helpers built on the safe wrapper (nil-safe for callers).
+--------------------------------------------------------------------------------
+-- WoW Forever API audit notes (verified against Auctionator's own code):
+--  * Auctionator (Source_LegacyAH/*) calls GetNumAuctionItems /
+--    GetAuctionItemInfo / QueryAuctionItems as PLAIN GLOBALS and registers
+--    "AUCTION_ITEM_LIST_UPDATE" directly -> both exist on Forever rev 16001.
+--    AHCompat keeps runtime probing + polling anyway (taint-hardened builds),
+--    but the primary path is the classic global API.
+--  * C_Item:GetItemInfoInstant REJECTS bare numeric IDs on this client
+--    (live error: "bad argument #1 ... Usage:
+--    local itemID, itemType, ... = C_Item.GetItemInfoInstant(itemInfo)").
+--    NEVER call C_Item:GetItemInfo / GetItemInfoInstant with a number.
+--  * Classic GetItemInfo returns:
+--      1 itemLink, 2 name, 3 ipLevel, 4 tradeQuality, 5 iType, 6 iSubType,
+--      7 icon, 8 itemWeight, 9 vendorBuyPrice, 10 vendorSellPrice, 11 maxCount
+--    => link is value #1 (NOT #2) and vendor sell price is value #10 (NOT #11).
+--------------------------------------------------------------------------------
+
+-- Safe full GetItemInfo wrapper. Accepts an item LINK or a numeric ID.
+-- Returns the full classic tuple (or nil). Never touches C_Item with numbers.
+local infoCache = {}
+function Util.GetItemInfoSafe(item)
+  if not item then return nil end
+  if type(_G.GetItemInfo) == "function" then
+    local ok, results = pcall(function() return { GetItemInfo(item) } end)
+    if ok and results and results[1] ~= nil then
+      infoCache[item] = results
+      return unpack(results)
+    end
+  end
+  return nil
+end
+
+-- Item link by ID or link (classic: value #1 of GetItemInfo).
+function Util.ItemLinkSafe(item)
+  if type(item) == "string" and item:find("item:") then return item end
+  local cached = infoCache[item]
+  if cached and cached[1] then return cached[1] end
+  local link = select(1, Util.GetItemInfoSafe(item))
+  if link then return link end
+  return nil
+end
+
+-- Single-value helpers built on the safe wrappers (nil-safe for callers).
 function Util.ItemQualitySafe(itemID)
   local _, _, quality = Util.ItemInfoInstantSafe(itemID)
   return quality or 0
@@ -163,17 +205,10 @@ function Util.AHAgeByItemID(itemID)
 end
 
 -- Vendor sell price (what a vendor pays YOU for the item), per unit.
+-- Classic GetItemInfo tuple: #10 = sell price (NOT #11 as previously assumed).
 function Util.VendorSellPrice(itemID)
   if not itemID then return nil end
-  local link = nil
-  if _G.C_Item and C_Item.GetItemInfo then
-    link = select(2, C_Item:GetItemInfo(itemID))
-  elseif GetItemInfo then
-    link = select(2, GetItemInfo(itemID))
-  end
-  if not link then return nil end
-  -- Classic GetItemInfo: 11th value is the vendor sell price
-  local sell = select(11, _G.C_Item and C_Item.GetItemInfo and C_Item:GetItemInfo(link) or GetItemInfo(link))
+  local _, _, _, _, _, _, _, _, _, sell = Util.GetItemInfoSafe(itemID)
   if sell and sell > 0 then return sell end
   return nil
 end

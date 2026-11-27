@@ -24,7 +24,7 @@ function Tooltips.ShowDeal(row, deal)
   GameTooltip:ClearLines()
 
   if deal.id then
-    local link = deal.link or (C_Item and C_Item.GetItemLinkByItemID and select(2, C_Item.GetItemInfo(deal.id)))
+    local link = deal.link or MarketBrain.Util.ItemLinkSafe(deal.id)
     if link then
       GameTooltip:SetHyperlink(link)
     else

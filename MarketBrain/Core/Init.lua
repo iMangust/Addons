@@ -183,7 +183,7 @@ linkWatcher:SetScript("OnUpdate", function(self, elapsed)
       lastSeenLink = text
       local id = Util.ItemIDFromLink(text)
       if id and MarketBrain.Watchlist.Add(id) then
-        local name = Util.NameFromLink(text) or GetItemInfo(id)
+        local name = Util.NameFromLink(text) or Util.ItemNameSafe(id)
         Util.Message((L.WATCH_ADDED):format(name or id))
       end
     end
@@ -326,6 +326,8 @@ startupFrame:SetScript("OnEvent", function(self, event, addonName)
   if addonName ~= "MarketBrain" then return end
   self:UnregisterEvent("ADDON_LOADED")
 
+  -- WoW Forever: our SavedVariables load AFTER Auctionator's, so its vendor
+  -- price cache (AUCTIONATOR_VENDOR_PRICE_CACHE) is already populated here.
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   MARKETBRAIN_DB.settings = MARKETBRAIN_DB.settings or {}
   MARKETBRAIN_DB.watch = MARKETBRAIN_DB.watch or {}

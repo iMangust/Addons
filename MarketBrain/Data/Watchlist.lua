@@ -14,7 +14,7 @@ function Watchlist.Add(itemID, name, icon)
   local w = Watchlist.All()
   w[tostring(itemID)] = {
     id = itemID,
-    name = name or GetItemInfo(itemID),
+    name = name or MarketBrain.Util.ItemNameSafe(itemID) or select(2, MarketBrain.Util.GetItemInfoSafe(itemID) or nil),
     icon = icon or select(6, MarketBrain.Util.ItemInfoInstantSafe(itemID)),
     added = time(),
   }
