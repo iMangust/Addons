@@ -12,22 +12,6 @@ local VISIBLE_ROWS = 15
 --------------------------------------------------------------------------------
 -- Row template (created in Lua so we can pool rows per tab)
 --------------------------------------------------------------------------------
-local function CreateRow(poolName)
-  local button = CreateFrame("Button", poolName, nil, "SettingsColumnHeaderTemplate")
-  button:SetHeight(ROW_HEIGHT)
-  button:SetNormalFontObject(GameFontNormalSmall)
-  button:SetHighlightTexture("Interface/QuestInfo/HoverSlot.blp" --[[fallback below]])
-  button:SetScript("OnEnter", function(self)
-    if self.deal then MarketBrain.Tooltips.ShowDeal(self, self.deal) end
-  end)
-  button:SetScript("OnLeave", function(self) GameTooltip:Hide() end)
-  button:SetScript("OnClick", function(self)
-    if self.deal then MarketBrain.UI.RowClicked(self.deal) end
-  end)
-  return button
-end
-
--- Simpler row: plain button without inherited template quirks
 local function MakeRow(parent, index)
   local name = parent:GetName() .. "Row" .. index
   local row = _G[name] or CreateFrame("Button", name, parent)
@@ -56,6 +40,15 @@ local function MakeRow(parent, index)
     row.icon:SetSize(20, 20)
     row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
     row.icon:Hide()
+
+    -- interactions (previously done by the deleted CreateRow helper)
+    row:SetScript("OnEnter", function(self)
+      if self.deal then MarketBrain.Tooltips.ShowDeal(self, self.deal) end
+    end)
+    row:SetScript("OnLeave", function(self) GameTooltip:Hide() end)
+    row:SetScript("OnClick", function(self)
+      if self.deal then MarketBrain.UI.RowClicked(self.deal) end
+    end)
   end
   return row
 end
@@ -392,7 +385,50 @@ function MarketBrain.UI.CloseAll()
   if MarketBrain.UI.settingsFrame then MarketBrain.UI.settingsFrame:Hide() end
 end
 
--- Click on a deal row: put item link into Auctionator's search field if possible
+-- Click on a deal row: open the item in Auctionator's Buy/Shopping tab.
+local function TryFocusAuctionatorSearch(link)
+  -- Legacy AH (WoW Forever): the shopping tab search field lives inside the
+  -- per-tab frames; look for an edit box by name pattern, then by type.
+  local patterns = { "SEARCH", "Search" }
+  local function scanFrame(root)
+    if not root or not root.GetFramesChildren then return nil end
+    local queue = { root }
+    local guard = 0
+    while #queue > 0 and guard < 400 do
+      guard = guard + 1
+      local f = table.remove(queue, 1)
+      for _, child in ipairs({ f:GetChildren() }) do
+        if child:IsObjectType("EditBox") then
+          local n = child:GetName() or ""
+          for _, p in ipairs(patterns) do
+            if n:find(p) then return child end
+          end
+        end
+        queue[#queue + 1] = child
+      end
+    end
+    return nil
+  end
+
+  local candidates = {
+    _G.AuctionatorShoppingAltSearchEditBox,   -- named frames (various versions)
+    _G.Auctionator_Shop_search_text,
+    _G.AUCTORSHP0SEARCH,
+  }
+  -- walk the real shopping frame children too
+  if _G.AuctionatorShoppingFrame then candidates[#candidates + 1] = scanFrame(AuctionatorShoppingFrame) end
+  if _G.AuctionatorSellSearchFrame then candidates[#candidates + 1] = scanFrame(AuctionatorSellSearchFrame) end
+
+  for _, box in ipairs(candidates) do
+    if box and box.SetText then
+      box:SetText(link)
+      if box.SetFocus then box:SetFocus() end
+      return true
+    end
+  end
+  return false
+end
+
 function MarketBrain.UI.RowClicked(deal)
   local link = deal.link
   if not link then
@@ -403,49 +439,40 @@ function MarketBrain.UI.RowClicked(deal)
     end
   end
   if not link then
-    link = select(2, C_Item.GetItemInfo(deal.id))
+    if _G.C_Item and C_Item.GetItemInfo then
+      link = select(2, C_Item:GetItemInfo(deal.id))
+    elseif GetItemInfo then
+      link = select(2, GetItemInfo(deal.id))
+    end
   end
   if not link then
     Util.Error("Не удалось получить ссылку на предмет.")
     return
   end
 
-  -- Preferred path: Auctionator's public API — open its Buy tab with this item.
+  -- Preferred path: Auctionator's public API — start a shopping-list search.
   local opened = false
-  if _G.Auctionator and Auctionator.API and Auctionator.API.v1 then
-    pcall(function()
-      if Auctionator.API.v1.MultiSearchExact then
-        Auctionator.API.v1.MultiSearchExact("MarketBrain", { link })
-        opened = true
-      end
+  if _G.Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.MultiSearchExact then
+    local ok = pcall(function()
+      Auctionator.API.v1.MultiSearchExact("MarketBrain", { link })
     end)
-    if not opened and Auctionator.API.v1.SearchForItemLinkByItemID then
-      pcall(function()
-        Auctionator.API.v1.SearchForItemLinkByItemID("MarketBrain", deal.id)
-        opened = true
-      end)
-    end
+    opened = ok
   end
 
   if opened then
-    Util.Message(L.COPY_LINK)
+    if not TryFocusAuctionatorSearch(link) then
+      SetClipboardText(link)
+      Util.Message(L.COPY_LINK)
+    else
+      Util.Message("Поиск открыт во вкладке «Купить» Auctionator.")
+    end
     return
   end
 
   -- Fallback: try to find the shopping search edit box of the open AH UI
-  local candidates = {
-    "AuctionatorShoppingAltSearchEditBox",
-    "Auctionator_Shop_search_text",
-    "AUCTORSHP0SEARCH",
-  }
-  for _, name in ipairs(candidates) do
-    local box = _G[name]
-    if box and box.SetText then
-      box:SetText(link)
-      if box.SetFocus then box:SetFocus() end
-      Util.Message(L.COPY_LINK)
-      return
-    end
+  if TryFocusAuctionatorSearch(link) then
+    Util.Message("Ссылка вставлена в поле поиска Auctionator.")
+    return
   end
 
   SetClipboardText(link)

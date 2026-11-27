@@ -58,11 +58,18 @@ function Util.NameFromLink(link)
   return link:match("%[(.-)%]")
 end
 
+-- Safe GetItemInfoInstant wrapper (C_Item may be absent on WoW Forever's API).
+function Util.ItemInfoInstantSafe(itemID)
+  if _G.C_Item and C_Item.GetItemInfoInstant then
+    return C_Item:GetItemInfoInstant(itemID)
+  end
+  return GetItemInfoInstant(itemID)
+end
+
 function Util.QualityColor(link)
   local itemID = Util.ItemIDFromLink(link)
   if not itemID then return 1, 1, 1 end
-  local _, _, quality = select(1, C_Item.GetItemInfoInstant(itemID))
-  quality = quality or select(3, GetItemInfoInstant(itemID)) or 0
+  local quality = select(3, Util.ItemInfoInstantSafe(itemID)) or 0
   local q = ITEM_QUALITY_COLORS[quality]
   if q then return q.r, q.g, q.b end
   return 1, 1, 1
@@ -99,19 +106,16 @@ end
 -- Vendor sell price (what a vendor pays YOU for the item), per unit.
 function Util.VendorSellPrice(itemID)
   if not itemID then return nil end
-  local info = { C_Item.GetItemInfo(itemID) }
-  local sellIdx = 11
-  if _G.Auctionator and Auctionator.Constants and Auctionator.Constants.ITEM_INFO then
-    sellIdx = Auctionator.Constants.ITEM_INFO.SELL_PRICE or 11
+  local link = nil
+  if _G.C_Item and C_Item.GetItemInfo then
+    link = select(2, C_Item:GetItemInfo(itemID))
+  elseif GetItemInfo then
+    link = select(2, GetItemInfo(itemID))
   end
-  local sell = info[sellIdx]
+  if not link then return nil end
+  -- Classic GetItemInfo: 11th value is the vendor sell price
+  local sell = select(11, _G.C_Item and C_Item.GetItemInfo and C_Item:GetItemInfo(link) or GetItemInfo(link))
   if sell and sell > 0 then return sell end
-  -- fallback via GetItemInfo link
-  local link = select(2, C_Item.GetItemInfo(itemID))
-  if link then
-    local ok, price = pcall(function() return C_Item.GetSellerPrice and C_Item:GetSellerPrice(link) end)
-    if ok and price and price > 0 then return price end
-  end
   return nil
 end
 

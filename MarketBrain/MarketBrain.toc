@@ -21,7 +21,7 @@ Data\Watchlist.lua
 Scan\Scanner.lua
 Scan\VendorCache.lua
 Analysis\Engine.lua
-UI\MainFrame.xml
+UI\MainFrame.lua
 UI\Tooltips.lua
 UI\Minimap.lua
 Core\Init.lua

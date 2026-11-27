@@ -16,20 +16,51 @@ Init.Ready = false
 -- After every Auctionator scan we refresh the "other hub" baseline prices from
 -- AUCTIONATOR_PRICE_DATABASE and re-run the analysis if autoAnalyze is on.
 --------------------------------------------------------------------------------
+-- WoW Forever ships an older API where C_Item may be absent — fall back safely.
+local function ItemInfoInstant(itemID)
+  if _G.C_Item and C_Item.GetItemInfoInstant then
+    return C_Item:GetItemInfoInstant(itemID)
+  end
+  return GetItemInfoInstant(itemID)
+end
+
+-- Keys in AUCTIONATOR_PRICE_DATABASE are plain numeric itemIDs ("19019") or
+-- gear keys "gr:<id>:<suffix>" / pet keys "p:<id>" (see Utilities/DBKeyFromLink).
 local function ExtractItemIDFromDBKey(key)
   if type(key) ~= "string" then return nil end
-  -- plain item keys are numeric strings; gear keys look like "gr:<id>:<suffix>"
-  local id = key:match("^gr:(%d+)") or key:match("^item:(%d+)") or key:match("^(%d+)$")
+  local id = key:match("^gr:(%d+)") or key:match("^p:(%d+)") or key:match("^(%d+)$")
   return id and tonumber(id) or nil
 end
 
-local function LatestDatabasePrice(priceData)
-  if type(priceData) ~= "table" then return nil end
-  local m = priceData.m
+-- Prefer the live deserialized Auctionator.Database (AUCTIONATOR_PRICE_DATABASE
+-- is CBOR-serialized for other realms at logout), else read the raw table.
+local function RealmPriceEntries()
+  if _G.Auctionator and Auctionator.Database and Auctionator.Database.db then
+    return Auctionator.Database.db
+  end
+  local sv = _G.AUCTIONATOR_PRICE_DATABASE
+  if type(sv) ~= "table" then return nil end
+  local realm = nil
+  if Auctionator and Auctionator.Variables and Auctionator.Variables.GetConnectedRealmRoot then
+    realm = Auctionator.Variables.GetConnectedRealmRoot()
+  end
+  realm = realm or GetRealmName()
+  local entries = sv[realm]
+  if type(entries) ~= "table" then return nil end
+  if _G.C_EncodingUtil and C_EncodingUtil.DeserializeCBOR and type(entries) ~= "table" then
+    entries = nil
+  end
+  return entries
+end
+
+local function PriceForDBKey(entries, key)
+  local pd = entries[key]
+  if type(pd) ~= "table" then return nil end
+  local m = pd.m
   if m and m > 0 then return m end
   local bestDay, bestVal = -1, nil
-  if type(priceData.h) == "table" then
-    for day, val in pairs(priceData.h) do
+  if type(pd.h) == "table" then
+    for day, val in pairs(pd.h) do
       local d = tonumber(day)
       if d and d > bestDay and val and val > 0 then bestDay, bestVal = d, val end
     end
@@ -37,40 +68,41 @@ local function LatestDatabasePrice(priceData)
   return bestVal
 end
 
--- Fill missing hub stats from Auctionator's price database (single-realm view).
--- These entries are marked `fromAuct = true` so a real per-hub scan overrides them.
+-- Fill missing hub baselines from Auctionator's price database (one shared
+-- realm DB on WoW Forever). Marked `fromAuct = true` so a real per-hub scan
+-- overrides these values later.
 function Init.SyncFromAuctionator()
   if not Util.AuctionatorReady() then return 0 end
-  local db = _G.AUCTIONATOR_PRICE_DATABASE
-  if not db then return 0 end
-
-  local realm = GetRealmName()
-  local realmData = db[realm] or db["*"]
-  if not realmData or type(realmData.entries) ~= "table" then return 0 end
+  local entries = RealmPriceEntries()
+  if not entries then return 0 end
 
   local synced = 0
-  for key, priceData in pairs(realmData.entries) do
+  for key, priceData in pairs(entries) do
     local itemID = ExtractItemIDFromDBKey(key)
-    local price = LatestDatabasePrice(priceData)
+    local price = itemID and PriceForDBKey(entries, key) or nil
     if itemID and price and price > 0 then
       local entry = MarketBrain.Scanner.Items[itemID]
       if not entry then
-        local name, _, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfoInstant(itemID)
+        local info = { ItemInfoInstant(itemID) }
+        local name, quality, icon = info[1], info[3], info[10]
         if name then
           entry = { id = itemID, name = name, icon = icon, quality = quality or 0, hubs = {} }
           MarketBrain.Scanner.Items[itemID] = entry
         end
       end
       if entry then
-        -- apply to any hub we have no fresh data for
+        -- apply as a baseline to any hub we have no fresh data for
         for _, hub in ipairs({ "ORGRIMMAR", "BOOTY_BAY" }) do
           local s = entry.hubs[hub]
-          if not s or (s.lastUpdate and (time() - s.lastUpdate) > 6 * 3600) then
-            entry.hubs[hub] = {
-              min = price, max = price, sum = price, count = 1, units = 1,
-              lastUpdate = time(), bestLink = nil, fromAuct = true,
-            }
-            synced = synced + 1
+          if not s or (s.fromAuct and (time() - (s.lastUpdate or 0)) > 6 * 3600)
+             or (not s.fromAuct and (time() - (s.lastUpdate or 0)) > 6 * 3600) then
+            if not s or s.fromAuct then
+              entry.hubs[hub] = {
+                min = price, max = price, sum = price, count = 1, units = 1,
+                lastUpdate = time(), bestLink = nil, fromAuct = true,
+              }
+              synced = synced + 1
+            end
           end
         end
       end
@@ -111,19 +143,20 @@ function Init.RegisterAuctionatorHooks()
     return false
   end
   auctListenerFrame = CreateFrame("Frame")
+  local incrementalComplete = (Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events)
+    and Auctionator.IncrementalScan.Events.ScanComplete or nil
+
   Auctionator.EventBus:RegisterSource(auctListenerFrame, "MarketBrain")
   Auctionator.EventBus:Register({
     ReceiveEvent = function(_, eventName)
       if eventName == Auctionator.FullScan.Events.ScanComplete
-        or eventName == Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events.ScanComplete then
+        or (incrementalComplete and eventName == incrementalComplete) then
         OnAuctionatorScanComplete()
       end
     end
   }, (function()
     local evts = { Auctionator.FullScan.Events.ScanComplete }
-    if Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events then
-      table.insert(evts, Auctionator.IncrementalScan.Events.ScanComplete)
-    end
+    if incrementalComplete then table.insert(evts, incrementalComplete) end
     return evts
   end)())
   return true

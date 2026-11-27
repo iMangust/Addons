@@ -22,12 +22,15 @@ local function NewHubStats()
   return { min = nil, max = nil, sum = 0, count = 0, units = 0, lastUpdate = 0, bestLink = nil }
 end
 
+-- Auctionator's price DB stores per-UNIT prices (it divides stack buyouts by
+-- available quantity during its scans), so RecordLot normalises everything to
+-- unit prices too — cross-source comparisons stay consistent.
 local function RecordLot(hubKey, itemID, link, stackSize, buyout, available)
   if not itemID or itemID == 0 then return end
   local entry = Scanner.Items[itemID]
   if not entry then
-    local name, _, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfoInstant(itemID)
-    entry = { id = itemID, name = name, icon = icon, quality = quality or 0, hubs = {} }
+    local info = { MarketBrain.Util.ItemInfoInstantSafe(itemID) }
+    entry = { id = itemID, name = info[1], icon = info[10], quality = info[3] or 0, hubs = {} }
     Scanner.Items[itemID] = entry
   end
   local stats = entry.hubs[hubKey]
@@ -35,11 +38,12 @@ local function RecordLot(hubKey, itemID, link, stackSize, buyout, available)
     stats = NewHubStats()
     entry.hubs[hubKey] = stats
   end
-  local price = buyout or 0
-  if price <= 0 then return end -- no buyout -> skip (bid-only lots are not actionable)
+  if not buyout or buyout <= 0 then return end -- bid-only lots are not actionable
+  local qty = math.max(available or stackSize or 1, 1)
+  local price = math.floor(buyout / qty) -- unit price, matches Auctionator's DB
   stats.count = stats.count + 1
   stats.sum = stats.sum + price
-  stats.units = stats.units + math.max(available or stackSize or 1, 1)
+  stats.units = stats.units + qty
   if stats.min == nil or price < stats.min then
     stats.min = price
     stats.bestLink = link
@@ -48,21 +52,37 @@ local function RecordLot(hubKey, itemID, link, stackSize, buyout, available)
   stats.lastUpdate = time()
 end
 
--- Process whatever is currently in the "list" view of the legacy AH
+-- Process whatever is currently in the "list" view of the legacy AH.
+-- Field indexes come from Auctionator's own Constants.AuctionItemInfo map
+-- (Buyout = 10, Quantity = 3, ItemID = 17 — verified against its source),
+-- with classic-API fallbacks if Auctionator isn't loaded yet.
+local function ListFieldIndexes()
+  local A = _G.Auctionator
+  if A and A.Constants and A.Constants.AuctionItemInfo then
+    local C = A.Constants.AuctionItemInfo
+    return C.Quantity or 3, C.Buyout or 10, C.ItemID or 17
+  end
+  return 3, 10, 17
+end
+
 local function ProcessListView(hubKey)
   local n = GetNumAuctionItems("list")
   if not n or n == 0 then return 0 end
+  local iQty, iBuyout, iItemID = ListFieldIndexes()
   local processed = 0
   local limit = math.min(n, MAX_LOTS_PER_SCAN)
   for i = 1, limit do
     local info = { GetAuctionItemInfo("list", i) }
-    local link = GetAuctionItemLink("list", i)
-    local stackSize = info[3]              -- Quantity
-    local buyout = info[10]                -- Buyout
-    local available = info[4] or stackSize -- Available
-    local itemID = info[17] or MarketBrain.Util.ItemIDFromLink(link)
-    RecordLot(hubKey, itemID, link, stackSize, buyout, available)
-    processed = processed + 1
+    if info[iItemID] ~= nil then -- skip unready rows (owner still loading)
+      local link = GetAuctionItemLink("list", i)
+      local stackSize = info[iQty]
+      local buyout = info[iBuyout]
+      -- Legacy "list" view has no separate Available column; Auctionator uses
+      -- Quantity as the available amount too (GroupResultsForDB).
+      local itemID = info[iItemID] or MarketBrain.Util.ItemIDFromLink(link)
+      RecordLot(hubKey, itemID, link, stackSize, buyout, stackSize)
+      processed = processed + 1
+    end
   end
   return processed
 end
@@ -97,27 +117,27 @@ scanFrame:SetScript("OnEvent", function(self, event, ...)
   if event ~= "AUCTION_ITEM_LIST_UPDATE" then return end
   if not scanState then return end
 
+  local n = GetNumAuctionItems("list") or 0
   scanState.processed = scanState.processed + ProcessListView(scanState.hub)
   scanState.attempts = scanState.attempts + 1
 
-  local n = GetNumAuctionItems("list") or 0
-  Scanner.Progress = math.min(scanState.attempts / scanState.expectedSteps, 0.99)
+  Scanner.Progress = math.min(scanState.attempts / scanState.maxPages, 0.99)
   MarketBrain.Events.Fire(MarketBrain.Events.SCAN_PROGRESS, Scanner.Progress)
 
-  if n == 0 or scanState.attempts >= scanState.expectedSteps then
+  -- Stop when a short/empty page arrives (end of results) or the cap is hit.
+  if n < scanState.perPage or scanState.attempts >= scanState.maxPages then
     Scanner.LastFullScan[scanState.hub] = time()
     FinishScan(true)
   else
-    -- request next chunk; offset-based paging of the replicate query
-    QueryAuctionItems("", nil, nil, scanState.nextPage, nil, nil, true, false, nil)
-    scanState.nextPage = scanState.nextPage + 1
+    -- request next page by offset
+    scanState.offset = scanState.offset + scanState.perPage
+    QueryAuctionItems("", nil, nil, scanState.offset, nil, nil, true, false, nil)
   end
 end)
 
--- expectedSteps: legacy AH returns up to ~250 lots per page-ish query when
--- replicating; we simply re-issue the replicate query a few times until the
--- list stops changing (classic behaviour: one replicate returns everything
--- currently loaded, more pages need explicit offsets).
+-- expectedSteps: legacy AH returns up to MaxResultsPerPage (50) lots per query;
+-- we page through the result list with increasing offsets until pages come back
+-- empty or we hit the safety cap.
 function Scanner.StartFullScan(hubOverride)
   if Scanner.Scanning then return end
   if not MarketBrain.Util.AuctionatorReady() then
@@ -134,18 +154,20 @@ function Scanner.StartFullScan(hubOverride)
   Scanner.Progress = 0
   MarketBrain.Events.Fire(MarketBrain.Events.SCAN_STARTED, hub)
 
+  local perPage = (_G.Auctionator and Auctionator.Constants and Auctionator.Constants.MaxResultsPerPage) or 50
   scanState = {
     hub = hub,
     processed = 0,
     attempts = 0,
-    nextPage = 1,
-    expectedSteps = 8, -- replicate + up to 7 page follow-ups
+    offset = 0,
+    perPage = perPage,
+    maxPages = math.ceil(MAX_LOTS_PER_SCAN / perPage),
   }
 
   scanFrame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
   scanFrame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
-  -- Replicate items (same call Auctionator uses)
+  -- First page (replicate query, same call shape Auctionator uses)
   QueryAuctionItems("", nil, nil, 0, nil, nil, true, false, nil)
 end
 
