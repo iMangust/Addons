@@ -69,7 +69,7 @@ local function MakeRow(parent, index)
   row.cells = row.cells or {}
   if #row.cells == 0 then
     for c = 1, 8 do
-      local fs = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      local fs = row:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalSmall"))
       fs:SetPoint("LEFT", row, "LEFT", 6 + (c - 1) * 105, 0)
       fs:SetWidth(100)
       fs:SetJustifyH("LEFT")
@@ -486,7 +486,11 @@ end
 -- Vanilla-safe EditBox: InputBoxTemplate is normally present on Forever, but if
 -- it (or the template machinery) fails, CreateFrame returns nil -> crash.
 local function NewEditBox(parent, name)
-  local e = CreateFrame("EditBox", name, parent, "InputBoxTemplate") or CreateFrame("EditBox", name, parent)
+  -- On WoW Forever an unknown template makes CreateFrame RAISE an error
+  -- (not return nil), so a bare `or` fallback never runs. pcall first.
+  local e
+  pcall(function() e = CreateFrame("EditBox", name, parent, "InputBoxTemplate") end)
+  if not e then e = CreateFrame("EditBox", name, parent) end
   if not e then return nil end
   -- Skin only when the template didn't provide visuals. SetBackdrop may be
   -- absent on a template-less EditBox in the vanilla core -> safe helper.
@@ -583,7 +587,7 @@ local function AddChip(bar, prev, hubKey, text)
   local bd = chip:CreateTexture(nil, "BORDER")
   MB_texAllPoints(bd)
   MarketBrain.UI.Widgets.texColor(bd, 0.4, 0.6, 0.8, 0.5)
-  local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local fs = chip:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   fs:SetPoint("CENTER")
   fs:SetText(text)
   chip.text = fs
@@ -628,7 +632,7 @@ local function BuildHubBar(parent)
   MB_texAllPoints(rbg)
   MarketBrain.UI.Widgets.texColor(rbg, 0.2, 0.2, 0.35, 0.6)
   roi.bg = rbg
-  local rfs = roi:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local rfs = roi:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   rfs:SetPoint("CENTER")
   roi.text = rfs
   roi:SetScript("OnClick", function()
@@ -663,7 +667,7 @@ local function BuildWatchEditor(parent)
   f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0)
   f.Edit:SetAutoFocus(false)
   f.Edit:SetHintTooltip(0)
-  local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  local hint = f:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontDisableSmall"))
   hint:SetPoint("LEFT", f.Edit, "LEFT", 6, 0)
   hint:SetText(L.WATCH_PLACEHOLDER)
   f.Hint = hint
@@ -763,14 +767,14 @@ local function BuildMainFrameInner()
   goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
   MarketBrain.UI.Widgets.texColor(goldLine, 1, 0.82, 0, 0.5)
 
-  frame.TitleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+  frame.TitleText = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalHuge"))
   frame.TitleText:SetPoint("TOPLEFT", 16, -12)
   frame.TitleText:SetText("|cffFFD100Market|rBrain")
-  frame.Subtitle = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  frame.Subtitle = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   frame.Subtitle:SetPoint("LEFT", frame.TitleText, "RIGHT", 12, -2)
   frame.Subtitle:SetText(L.SUBTITLE)
 
-  frame.StatusText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  frame.StatusText = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormal"))
   frame.StatusText:SetPoint("TOPRIGHT", -44, -16)
   frame.StatusText:SetText("")
 
@@ -854,12 +858,12 @@ end)
     icon:SetTexture("Interface\\Icons\\" .. t.icon)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local fs = btn:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     fs:SetPoint("LEFT", icon, "RIGHT", 5, 2)
     fs:SetText(t.label())
     btn.text = fs
 
-    local cnt = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local cnt = btn:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalSmall"))
     cnt:SetPoint("BOTTOM", btn, "BOTTOM", 0, 3)
     cnt:SetText("0")
     btn.count = cnt
@@ -881,7 +885,7 @@ end)
   frame.HubBar = BuildHubBar(frame)
   frame.HubBar:SetPoint("TOPLEFT", 16, -130)
 
-  frame.FilterInfo = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.FilterInfo = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontDisableSmall"))
   frame.FilterInfo:SetPoint("RIGHT", frame.HubBar, "LEFT", -6, 0)
 
   -- Watchlist editor (visible only on watch tab)
@@ -959,17 +963,17 @@ end)
     table.insert(rowsPool, row)
   end
 
-  frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlight"))
   frame.EmptyText:ClearAllPoints()
   frame.EmptyText:SetPoint("CENTER", scroll, "CENTER", 0, 40)
   frame.EmptyText:SetJustifyH("CENTER")
 
   -- Money summary strip (bottom of the list): potential gold on this tab
-  frame.MoneySummary = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  frame.MoneySummary = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormal"))
   frame.MoneySummary:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", -18, 6)
   frame.MoneySummary:SetJustifyH("LEFT")
 
-  frame.FooterNote = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.FooterNote = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontDisableSmall"))
   frame.FooterNote:SetPoint("BOTTOMLEFT", 16, 12)
   frame.FooterNote:SetText(L.AUTOSELL_NOTE)
 
@@ -1019,7 +1023,7 @@ function MarketBrain.UI.CreateMainFrame()
   if not ok then
     Util.Error("Интерфейс собран частично: " .. tostring(err))
     if frame then
-      frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlight"))
       frame.EmptyText:SetPoint("CENTER", frame, "CENTER", 0, 40)
       frame.EmptyText:SetJustifyH("CENTER")
       frame.EmptyText:SetText("|cffff5555Ошибка сборки интерфейса:|r\n" .. tostring(err))
@@ -1187,7 +1191,7 @@ function MarketBrain.UI.ToggleSettings()
     MB_SetSize(sf.CloseButton, 24, 24)
     sf.CloseButton:SetPoint("TOPRIGHT", -6, -6)
 
-    local title = sf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    local title = sf:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalLarge"))
     title:SetPoint("TOP", 0, -20)
     title:SetText(L.SETTINGS_TITLE)
 

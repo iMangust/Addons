@@ -62,7 +62,7 @@ function Minimap.Init()
   pushed:SetVertexColor(0.6, 0.6, 0.6)
   btn:SetPushedTexture(pushed)
 
-  local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  local label = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
   label:SetPoint("CENTER", btn, "CENTER")
   label:SetText("MB")
   label:SetTextColor(1, 1, 1)

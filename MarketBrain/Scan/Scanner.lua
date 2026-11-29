@@ -187,7 +187,9 @@ function Scanner.StartFullScan(hubOverride)
     maxPages = math.ceil(MAX_LOTS_PER_SCAN / perPage),
   }
 
-  scanFrame:RegisterEvent("AUCTION_HOUSE_CLOSED")
+  -- AUCTION_HOUSE_CLOSED may not exist on some Forever builds (unknown event
+  -- raises in RegisterEvent) -> pcall-guard it; scan also finishes via polling.
+  pcall(function() scanFrame:RegisterEvent("AUCTION_HOUSE_CLOSED") end)
   MarketBrain.AHCompat.Register(scanFrame)
 
   -- First page (replicate query, same call shape Auctionator uses)

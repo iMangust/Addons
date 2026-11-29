@@ -350,7 +350,7 @@ SlashCmdList["MARKETBRAIN"] = function(input) Handler(input) end
 -- Startup
 --------------------------------------------------------------------------------
 local startupFrame = CreateFrame("Frame")
-startupFrame:RegisterEvent("ADDON_LOADED")
+pcall(function() startupFrame:RegisterEvent("ADDON_LOADED") end)
 startupFrame:SetScript("OnEvent", function(self, event, addonName)
   if addonName ~= "MarketBrain" then return end
   self:UnregisterEvent("ADDON_LOADED")

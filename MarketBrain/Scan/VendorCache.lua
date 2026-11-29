@@ -198,7 +198,7 @@ end
 -- Auto-capture whenever a merchant window opens
 --------------------------------------------------------------------------------
 local frame = CreateFrame("Frame")
-frame:RegisterEvent("MERCHANT_SHOW")
+pcall(function() frame:RegisterEvent("MERCHANT_SHOW") end)
 frame:SetScript("OnEvent", function()
   -- small delay so merchant item links resolve
   MarketBrain.AHCompat.After(0.5, function()

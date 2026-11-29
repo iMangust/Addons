@@ -86,6 +86,36 @@ function Widgets.texAllPoints(tex)
 end
 
 --------------------------------------------------------------------------------
+-- Font compat (Forever / vanilla 1.12 core): the game ONLY has these font
+-- objects: NumberFontNormal*, GameFont* (Normal/Small/Large/Huge + the
+-- Highlight/Disable variants). Objects like "GameFontNormalHuge" or
+-- "GameFontNormalGiant" DO NOT exist on the 1.x core and CreateFontString
+-- with an unknown inherited font crashes the UI build. Resolve defensively.
+--------------------------------------------------------------------------------
+local FONT_FALLBACKS = {
+  GameFontNormalHuge   = { "GameFontNormalLarge", "GameFontNormal" },
+  GameFontNormalGigantic = { "GameFontNormalHuge", "GameFontNormalLarge", "GameFontNormal" },
+  GameFontHighlightHuge = { "GameFontHighlightLarge", "GameFontHighlight" },
+}
+
+function Widgets.Font(name)
+  if not name then return "GameFontHighlight" end
+  local ok, exists = pcall(function()
+    -- _G["GameFontNormal"] ~= nil only if the font object was created by the
+    -- client; missing font objects are nil globals in the vanilla core.
+    return _G[name] ~= nil
+  end)
+  if (not ok) or exists == false then
+    for _, alt in ipairs(FONT_FALLBACKS[name] or {}) do
+      local ok2, e2 = pcall(function() return _G[alt] ~= nil end)
+      if ok2 and e2 then return alt end
+    end
+    return "GameFontHighlight"
+  end
+  return name
+end
+
+--------------------------------------------------------------------------------
 -- Backdrop API compat (THE classic Forever crash): on WoW 1.x the backdrop
 -- methods only exist when a template (e.g. "BackdropTemplate") was passed to
 -- CreateFrame; without a template SetBackdrop/SetBackdropColor/BorderColor are
@@ -228,7 +258,7 @@ function Widgets.NewButton(parent, name)
   Widgets.texAllPoints(hl)
   Widgets.texColor(hl, SKIN_HOVER.r, SKIN_HOVER.g, SKIN_HOVER.b, 0.9)
 
-  local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  local fs = b:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlight"))
   fs:SetPoint("CENTER", b, "CENTER", 0, 1)
   fs:SetTextColor(1, 1, 1)
   b.textFS = fs
@@ -344,7 +374,7 @@ function Widgets.Check(parent, configKey, label, onToggle)
       pcall(function() cb[m](cb, tex) end)
     end
   end
-  local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local fs = cb:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
   if type(fs.SetWordWrap) == "function" then pcall(function() fs:SetWordWrap(true) end) end
   fs:SetText(label)
@@ -379,7 +409,10 @@ end
 function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDone)
   local name = "MarketBrainSlider_" .. configKey
   -- OptionsSliderTemplate may not exist at load time on Forever; hand-skin fallback.
-  local s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate") or CreateFrame("Slider", name, parent)
+  -- Unknown template makes CreateFrame RAISE (not return nil) -> pcall first.
+  local s
+  pcall(function() s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate") end)
+  if not s then s = CreateFrame("Slider", name, parent) end
   if not s then return nil end
   s:SetOrientation("HORIZONTAL")
   Widgets.SetSize(s, 300, 16)
@@ -398,11 +431,11 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
     thumb:SetPoint("CENTER")
     pcall(function() thumb:SetTexture("Interface\\Buttons\\SliderThumb") end)
     if type(s.SetThumbTexture) == "function" then s:SetThumbTexture(thumb) end
-    s.textFS = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.textFS = s:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     s.textFS:SetPoint("BOTTOM", s, "TOP", 0, 3)
-    lowText = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lowText = s:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     lowText:SetPoint("TOPLEFT", s, "BOTTOMLEFT", -2, -2)
-    highText = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    highText = s:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     highText:SetPoint("TOPRIGHT", s, "BOTTOMRIGHT", 2, -2)
     for _, m in ipairs({ "SetObeyStepOnDrag", "SetValueStep" }) do
       if type(s[m]) ~= "function" then s[m] = function() end end
@@ -411,7 +444,7 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
   if lowText then pcall(function() lowText:SetText(fmtFn and fmtFn(minV) or tostring(minV)) end) end
   if highText then pcall(function() highText:SetText(fmtFn and fmtFn(maxV) or tostring(maxV)) end) end
   if not s.textFS then
-    s.textFS = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.textFS = s:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     s.textFS:SetPoint("BOTTOM", s, "TOP", 0, 3)
   end
   s:SetMinMaxValues(minV, maxV)
@@ -454,13 +487,13 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
   Widgets.texColor(bg, 0, 0, 0, 0.4)
   dd.bg = bg
 
-  local fs = dd:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local fs = dd:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   fs:SetPoint("LEFT", dd, "LEFT", 6, 0)
   fs:SetPoint("RIGHT", dd, "RIGHT", -18, 0)
   fs:SetJustifyH("LEFT")
   dd.labelFS = fs
 
-  local arrow = dd:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  local arrow = dd:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalSmall"))
   arrow:SetPoint("RIGHT", dd, "RIGHT", -5, 0)
   arrow:SetText("v")
   arrow:SetTextColor(0.8, 0.8, 0.8)
@@ -490,7 +523,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
     mb.highlight = mb:CreateTexture(nil, "HIGHLIGHT")
     Widgets.texAllPoints(mb.highlight)
     Widgets.texColor(mb.highlight, 0.3, 0.6, 1, 0.3)
-    local mfs = mb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local mfs = mb:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
     mfs:SetPoint("LEFT", mb, "LEFT", 8, 0)
     mfs:SetText(opt.text)
     mb.value = opt.value
@@ -530,7 +563,7 @@ function Widgets.SortHeader(parent, text, width, onClick)
   local b = CreateFrame("Button", nil, parent)
   b:SetHeight(20)
   b:SetWidth(width or 100)
-  local normal = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  local normal = b:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalSmall"))
   normal:SetPoint("LEFT", b, "LEFT", 4, 0)
   normal:SetText(text)
   normal:SetTextColor(0.6, 0.8, 1)
@@ -557,7 +590,7 @@ end
 -- Section title helper
 --------------------------------------------------------------------------------
 function Widgets.SectionTitle(parent, text)
-  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  local fs = parent:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalLarge"))
   fs:SetText("|cffFFD100" .. text .. "|r")
   return fs
 end
