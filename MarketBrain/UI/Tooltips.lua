@@ -20,55 +20,61 @@ end
 -- Deal-row tooltip (hover over a result row in the main window)
 --------------------------------------------------------------------------------
 function Tooltips.ShowDeal(row, deal)
-  GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  GameTooltip:ClearLines()
+  local W = MarketBrain.Widgets
+  if not W then return end
+  local tt = (type(GameTooltip) == "table") and GameTooltip or nil
+  if not tt then return end
+  if not W.TTSetOwner(tt, row, "ANCHOR_RIGHT") then return end
+  W.TTClear(tt)
 
   if deal.id then
     local link = deal.link or MarketBrain.Util.ItemLinkSafe(deal.id)
     if link then
-      GameTooltip:SetHyperlink(link)
+      if not W.TTHyperlink(tt, link) then
+        W.TTLine(tt, deal.name or ("Item " .. tostring(deal.id)), 1, 1, 1)
+      end
     else
-      GameTooltip:AddLine(deal.name or ("Item " .. tostring(deal.id)), 1, 1, 1)
+      W.TTLine(tt, deal.name or ("Item " .. tostring(deal.id)), 1, 1, 1)
     end
   end
 
-  GameTooltip:AddLine(" ")
+  W.TTLine(tt, " ")
 
   if deal.kind == "arb" or (deal.from and deal.to) then
-    GameTooltip:AddDoubleLine(L.COL_FROM .. ": " .. hubName(deal.from), Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.COL_TO   .. ": " .. hubName(deal.to),   Util.Money(deal.sell), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_FROM .. ": " .. hubName(deal.from), Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_TO   .. ": " .. hubName(deal.to),   Util.Money(deal.sell), 0.6, 0.8, 1, 1, 1, 1)
   elseif deal.vendor then
-    GameTooltip:AddDoubleLine(L.COL_MIN, Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.COL_VENDORS, Util.Money(deal.vendor), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_MIN, Util.Money(deal.buy or deal.min), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_VENDORS, Util.Money(deal.vendor), 0.6, 0.8, 1, 1, 1, 1)
   else
     if deal.min or deal.buy then
-      GameTooltip:AddDoubleLine(L.COL_MIN, Util.Money(deal.min or deal.buy), 0.6, 0.8, 1, 1, 1, 1)
+      W.TTDouble(tt, L.COL_MIN, Util.Money(deal.min or deal.buy), 0.6, 0.8, 1, 1, 1, 1)
     end
     if deal.avg then
-      GameTooltip:AddDoubleLine(L.COL_AVG, Util.Money(deal.avg), 0.6, 0.8, 1, 1, 1, 1)
+      W.TTDouble(tt, L.COL_AVG, Util.Money(deal.avg), 0.6, 0.8, 1, 1, 1, 1)
     end
     if deal.max then
-      GameTooltip:AddDoubleLine(L.COL_MAX, Util.Money(deal.max), 0.6, 0.8, 1, 1, 1, 1)
+      W.TTDouble(tt, L.COL_MAX, Util.Money(deal.max), 0.6, 0.8, 1, 1, 1, 1)
     end
   end
 
   if deal.profit then
-    GameTooltip:AddDoubleLine(L.COL_PROFIT, "|cff00ff00" .. Util.Money(deal.profit) .. "|r", 1, 1, 1, 0, 1, 0)
+    W.TTDouble(tt, L.COL_PROFIT, "|cff00ff00" .. Util.Money(deal.profit) .. "|r", 1, 1, 1, 0, 1, 0)
   end
   if deal.roi then
     local color = deal.roi >= 50 and "|cff00ff00" or (deal.roi >= 20 and "|cffffff00" or "|cffff8800")
-    GameTooltip:AddDoubleLine(L.COL_ROI, color .. string.format("%.0f%%", deal.roi) .. "|r", 1, 1, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_ROI, color .. string.format("%.0f%%", deal.roi) .. "|r", 1, 1, 1, 1, 1, 1)
   end
   if deal.count then
-    GameTooltip:AddDoubleLine(L.COL_DEALS, tostring(deal.count), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, L.COL_DEALS, tostring(deal.count), 0.6, 0.8, 1, 1, 1, 1)
   end
   if deal.hub then
-    GameTooltip:AddDoubleLine("Хаб", hubName(deal.hub), 0.6, 0.8, 1, 1, 1, 1)
+    W.TTDouble(tt, "Хаб", hubName(deal.hub), 0.6, 0.8, 1, 1, 1, 1)
   end
 
-  GameTooltip:AddLine(" ", nil, nil, nil, true)
-  GameTooltip:AddLine(L.AUTOSELL_NOTE, 0.6, 0.6, 0.6, true)
-  GameTooltip:Show()
+  W.TTLine(tt, " ", nil, nil, nil, true)
+  W.TTLine(tt, L.AUTOSELL_NOTE, 0.6, 0.6, 0.6, true)
+  W.TTShow(tt)
 end
 
 --------------------------------------------------------------------------------
@@ -132,12 +138,14 @@ local function appendDealLines(tooltip, itemID)
   end
 
   if #lines > 0 then
-    tooltip:AddLine(" ")
-    tooltip:AddLine("|cff33ccffMarketBrain|r", 0.4, 0.8, 1)
+    local W = MarketBrain.Widgets
+    if not W then return shown end
+    W.TTLine(tooltip, " ")
+    W.TTTitle(tooltip, "|cff33ccffMarketBrain|r", 0.4, 0.8, 1)
     for _, line in ipairs(lines) do
-      tooltip:AddLine(line, 1, 1, 1, true)
+      W.TTLine(tooltip, line, 1, 1, 1, true)
     end
-    tooltip:Show()
+    W.TTShow(tooltip)
   end
   return shown
 end
@@ -149,9 +157,11 @@ mbTipHook:SetScript("OnEvent", function(self, event, addonName)
   if addonName ~= "MarketBrain" or hooked then return end
   hooked = true
 
-  local origSetHyperlink = GameTooltip.SetHyperlink
+  local origSetHyperlink = (type(GameTooltip.SetHyperlink) == "function") and GameTooltip.SetHyperlink or nil
+  if not origSetHyperlink then return end
   GameTooltip.SetHyperlink = function(self, hyperlink, ...)
-    local result = origSetHyperlink(self, hyperlink, ...)
+    local ok0, result = pcall(origSetHyperlink, self, hyperlink, ...)
+    if not ok0 then return end
     local itemID = Util.ItemIDFromLink(hyperlink)
     if itemID then
       Tooltips.LastHoveredItemID = itemID

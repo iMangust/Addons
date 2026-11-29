@@ -83,15 +83,19 @@ function Minimap.Init()
   end)
   btn:SetScript("OnEnter", function(self)
     if self.__hl then self.__hl:Show() end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("MarketBrain", 0.2, 0.8, 1)
-    GameTooltip:AddLine("Открыть агрегатор сделок", 1, 1, 1)
-    GameTooltip:AddLine("/mb — команды аддона", 0.6, 0.6, 0.6)
-    GameTooltip:Show()
+    local W = MarketBrain.Widgets
+    local tt = (type(GameTooltip) == "table") and GameTooltip or nil
+    if not W or not tt then return end
+    if not W.TTSetOwner(tt, self, "ANCHOR_LEFT") then return end
+    W.TTClear(tt)
+    W.TTLine(tt, "MarketBrain", 0.2, 0.8, 1)
+    W.TTLine(tt, "Открыть агрегатор сделок", 1, 1, 1)
+    W.TTLine(tt, "/mb — команды аддона", 0.6, 0.6, 0.6)
+    W.TTShow(tt)
   end)
   btn:SetScript("OnLeave", function(self)
     if self.__hl then self.__hl:Hide() end
-    GameTooltip:Hide()
+    if MarketBrain.Widgets then MarketBrain.Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end
   end)
   btn.__hl = highlight
 

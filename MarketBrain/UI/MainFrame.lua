@@ -84,7 +84,7 @@ local function MakeRow(parent, index)
     row:SetScript("OnEnter", function(self)
       if self.deal then MarketBrain.Tooltips.ShowDeal(self, self.deal) end
     end)
-    row:SetScript("OnLeave", function(self) GameTooltip:Hide() end)
+    row:SetScript("OnLeave", function(self) Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
     row:SetScript("OnClick", function(self)
       if self.deal then
         if activeTab == "watch" then
@@ -542,12 +542,15 @@ local function BuildCommandBar(parent)
     b.tooltipTitle = "/mb " .. def.cmd
     b.tooltipText = (def.tip and def.tip()) or L["TIP_CMD_" .. def.cmd:upper()] or ""
     b:SetScript("OnEnter", function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("|cffffff88" .. self.tooltipTitle .. "|r", 1, 1, 1)
-      GameTooltip:AddLine(self.tooltipText, 0.9, 0.9, 0.9, true)
-      GameTooltip:Show()
+      local tt = (type(GameTooltip) == "table") and GameTooltip or nil
+      if not tt then return end
+      if not Widgets.TTSetOwner(tt, self, "ANCHOR_TOP") then return end
+      Widgets.TTClear(tt)
+      Widgets.TTTitle(tt, "|cffffff88" .. tostring(self.tooltipTitle) .. "|r", 1, 1, 1)
+      Widgets.TTLine(tt, self.tooltipText, 0.9, 0.9, 0.9, true)
+      Widgets.TTShow(tt)
     end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnLeave", function() Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
     bar.buttons[i] = b
     prev = b
   end
@@ -795,12 +798,18 @@ local function BuildMainFrameInner()
   gearHl:Hide()
   frame.SettingsButton:SetScript("OnEnter", function(self)
     gearHl:Show()
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText(L.SETTINGS_TITLE, 1, 0.82, 0)
-    GameTooltip:AddLine(L.TIP_SETTINGS, 1, 1, 1, true)
-    GameTooltip:Show()
+    local tt = (type(GameTooltip) == "table") and GameTooltip or nil
+    if tt and Widgets.TTSetOwner(tt, self, "ANCHOR_LEFT") then
+      Widgets.TTClear(tt)
+      Widgets.TTTitle(tt, L.SETTINGS_TITLE, 1, 0.82, 0)
+      Widgets.TTLine(tt, L.TIP_SETTINGS, 1, 1, 1, true)
+      Widgets.TTShow(tt)
+    end
   end)
-  frame.SettingsButton:SetScript("OnLeave", function(self) gearHl:Hide(); GameTooltip:Hide() end)
+  frame.SettingsButton:SetScript("OnLeave", function(self)
+  if gearHl and type(gearHl.Hide) == "function" then pcall(function() gearHl:Hide() end) end
+  Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil)
+end)
   frame.SettingsButton:SetScript("OnClick", MarketBrain.UI.ToggleSettings)
 
   -- Command bar (duplicates all slash commands)

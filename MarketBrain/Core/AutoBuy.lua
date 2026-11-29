@@ -257,8 +257,14 @@ function AutoBuy.ArmNext()
       end
     end)
     PlayAlert()
-    GameTooltip:SetOwner(WorldFrame, "ANCHOR_NONE")
-    GameTooltip:SetHyperlink(lot.link or deal.link or ("item:" .. deal.id))
+    local W = MarketBrain.Widgets
+    local tt = (type(GameTooltip) == "table") and GameTooltip or nil
+    if W and tt then
+      if W.TTSetOwner(tt, WorldFrame, "ANCHOR_NONE") then
+        W.TTHyperlink(tt, lot.link or deal.link or ("item:" .. deal.id))
+        W.TTShow(tt)
+      end
+    end
     Util.Message(("✔ %s: лучший лот %s шт за %s (%s/шт) — подтвердите покупку кнопкой BUY. Profит ~%s/шт.")
       :format(deal.name, lot.qty, Util.Money(lot.buyout), Util.Money(lot.unit), Util.Money(deal.profit or 0)))
     AutoBuy.LastFound = lot

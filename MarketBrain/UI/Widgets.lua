@@ -118,6 +118,81 @@ function Widgets.Skin(obj, bgFile, edgeFile, edgeSize, bgColor, borderColor)
 end
 
 -- Safe checked state for CheckButtons (GetChecked is post-vanilla).
+--------------------------------------------------------------------------------
+-- Safe tooltip API (WoW Forever / vanilla core compatibility)
+-- On some Forever builds GameTooltip methods (SetOwner/AddLine/SetHyperlink...)
+-- may be unavailable at load time or throw. Every tooltip call in the addon
+-- MUST go through these helpers - a nil method here used to crash the whole
+-- UI build with "attempt to call a nil value".
+--------------------------------------------------------------------------------
+local function TT()
+  return (type(GameTooltip) == "table") and GameTooltip or nil
+end
+
+function Widgets.TTSetOwner(tt, obj, anchor)
+  if not tt or type(tt.SetOwner) ~= "function" then return false end
+  return pcall(function() tt:SetOwner(obj, anchor or "ANCHOR_RIGHT") end)
+end
+
+function Widgets.TTClear(tt)
+  if not tt then return end
+  if type(tt.ClearLines) == "function" then pcall(function() tt:ClearLines() end) end
+end
+
+function Widgets.TTTitle(tt, text, r, g, b)
+  if not tt then return end
+  if type(tt.SetText) == "function" then
+    if not pcall(function() tt:SetText(text, r, g, b) end)
+       and type(tt.AddLine) == "function" then
+      pcall(function() tt:AddLine(text, r, g, b) end)
+    end
+  elseif type(tt.AddLine) == "function" then
+    pcall(function() tt:AddLine(text, r, g, b) end)
+  end
+end
+
+function Widgets.TTLine(tt, text, r, g, b, wrap)
+  if not tt or type(tt.AddLine) ~= "function" then return end
+  pcall(function() tt:AddLine(text, r, g, b, wrap) end)
+end
+
+function Widgets.TTDouble(tt, left, right, lr, lg, lb, rr, rg, rb)
+  if not tt then return end
+  if type(tt.AddDoubleLine) == "function" then
+    if pcall(function() tt:AddDoubleLine(left, right, lr, lg, lb, rr, rg, rb) end) then
+      return
+    end
+  end
+  Widgets.TTLine(tt, tostring(left) .. " " .. tostring(right), lr, lg, lb)
+end
+
+function Widgets.TTHyperlink(tt, link)
+  if not tt or not link then return false end
+  if type(tt.SetHyperlink) == "function" then
+    return pcall(function() tt:SetHyperlink(link) end)
+  end
+  return false
+end
+
+function Widgets.TTShow(tt)
+  if tt and type(tt.Show) == "function" then tt:Show() end
+end
+
+function Widgets.TTHide(tt)
+  if tt and type(tt.Hide) == "function" then tt:Hide() end
+end
+
+-- One-shot standard tooltip for widget hover handlers.
+function Widgets.Tip(owner, title, text, anchor)
+  local tt = TT()
+  if not tt then return end
+  if not Widgets.TTSetOwner(tt, owner, anchor) then return end
+  Widgets.TTClear(tt)
+  if title then Widgets.TTTitle(tt, title, 1, 0.82, 0) end
+  if text  then Widgets.TTLine(tt, text, 1, 1, 1, true) end
+  Widgets.TTShow(tt)
+end
+
 function Widgets.GetChecked(cb)
   if type(cb.GetChecked) == "function" then return cb:GetChecked() and true or false end
   if type(cb.GetCheckedState) == "function" then return cb:GetCheckedState() == 1 end
@@ -235,12 +310,9 @@ function Widgets.Button(parent, text, w, h, onClick, tip)
     b.tooltipTitle = text
     b.tooltipText = tip
     b:SetScript("OnEnter", function(self)
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:SetText(self.tooltipTitle, 1, 0.82, 0)
-      GameTooltip:AddLine(self.tooltipText, 1, 1, 1, true)
-      GameTooltip:Show()
+      Widgets.Tip(self, self.tooltipTitle, self.tooltipText, "ANCHOR_RIGHT")
     end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnLeave", function() Widgets.TTHide(TT()) end)
   end
   return b
 end
