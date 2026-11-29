@@ -62,7 +62,18 @@ function Minimap.Init()
   pushed:SetVertexColor(0.6, 0.6, 0.6)
   pcall(function() btn:SetPushedTexture(pushed) end)
 
-  local label = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+  -- vanilla-safe font name (NumberFontNormalLarge exists on the 1.x core;
+  -- still wrapped in pcall with a no-template fallback just in case)
+  local ok, label = pcall(function()
+    return btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+  end)
+  if not ok or not label then
+    label = btn:CreateFontString(nil, "OVERLAY")
+    if label and label.SetFont then
+      pcall(function() label:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12) end)
+    end
+  end
+  if not label then return btn end
   label:SetPoint("CENTER", btn, "CENTER")
   label:SetText("MB")
   label:SetTextColor(1, 1, 1)
@@ -74,14 +85,14 @@ function Minimap.Init()
   highlight:SetBlendMode("ADD")
   highlight:Hide()
   pcall(function() btn:SetHighlightTexture(highlight) end)
-  btn:SetScript("OnLeave", function(self)
+  Widgets.SetScript(btn, "OnLeave", function(self)
     if self.__hl then self.__hl:Hide() end
   end)
   btn:RegisterForClicks("LeftButtonUp")
-  btn:SetScript("OnClick", function()
+  Widgets.SetScript(btn, "OnClick", function()
     if MarketBrain.UI.Toggle then MarketBrain.UI.Toggle() end
   end)
-  btn:SetScript("OnEnter", function(self)
+  Widgets.SetScript(btn, "OnEnter", function(self)
     if self.__hl then self.__hl:Show() end
     local W = MarketBrain.Widgets
     local tt = (type(GameTooltip) == "table") and GameTooltip or nil
@@ -93,7 +104,7 @@ function Minimap.Init()
     W.TTLine(tt, "/mb — команды аддона", 0.6, 0.6, 0.6)
     W.TTShow(tt)
   end)
-  btn:SetScript("OnLeave", function(self)
+  Widgets.SetScript(btn, "OnLeave", function(self)
     if self.__hl then self.__hl:Hide() end
     if MarketBrain.Widgets then MarketBrain.Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end
   end)

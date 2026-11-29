@@ -162,7 +162,7 @@ function AutoBuy.FindBestLot(name, maxUnit, cb)
   lookupState = maxUnit
   if not lookupFrame then
     lookupFrame = CreateFrame("Frame")
-    lookupFrame:SetScript("OnEvent", function(self, event)
+    Widgets.SetScript(lookupFrame, "OnEvent", function(self, event)
       if event ~= MarketBrain.AHCompat.EventName or not lookupCb then return end
       MarketBrain.AHCompat.Unregister(self)
       HandleLookupPage()
@@ -293,8 +293,8 @@ function AutoBuy.Init()
   -- SetMotionScriptsWhileDisabled is retail-era; may be absent on Forever core.
   pcall(function() f:SetMotionScriptsWhileDisabled(true) end)
   f:RegisterForClicks("AnyUp")
-  f:SetScript("OnClick", function() AutoBuy.ArmNext() end)
-  f:SetScript("OnShow", function() f:Hide() end)
+  Widgets.SetScript(f, "OnClick", function() AutoBuy.ArmNext() end)
+  Widgets.SetScript(f, "OnShow", function() f:Hide() end)
   AutoBuy.Frame = f
 
   -- Rebuild the queue automatically after every analysis

@@ -81,11 +81,11 @@ local function MakeRow(parent, index)
     row.icon:Hide()
 
     -- interactions (previously done by the deleted CreateRow helper)
-    row:SetScript("OnEnter", function(self)
+    Widgets.SetScript(row, "OnEnter", function(self)
       if self.deal then MarketBrain.Tooltips.ShowDeal(self, self.deal) end
     end)
-    row:SetScript("OnLeave", function(self) Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
-    row:SetScript("OnClick", function(self)
+    Widgets.SetScript(row, "OnLeave", function(self) Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
+    Widgets.SetScript(row, "OnClick", function(self)
       if self.deal then
         if activeTab == "watch" then
           -- select for the "unwatch" button; double-click still opens the item
@@ -555,10 +555,10 @@ local function BuildCommandBar(parent)
     MB_SetSize(b, def.text() == "?" and 26 or 110, 24)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0)
     else b:SetPoint("LEFT", bar, "LEFT", 0, 0) end
-    b:SetScript("OnClick", function() RunCmd(def.cmd) end)
+    Widgets.SetScript(b, "OnClick", function() RunCmd(def.cmd) end)
     b.tooltipTitle = "/mb " .. def.cmd
     b.tooltipText = (def.tip and def.tip()) or L["TIP_CMD_" .. def.cmd:upper()] or ""
-    b:SetScript("OnEnter", function(self)
+    Widgets.SetScript(b, "OnEnter", function(self)
       local tt = (type(GameTooltip) == "table") and GameTooltip or nil
       if not tt then return end
       if not Widgets.TTSetOwner(tt, self, "ANCHOR_TOP") then return end
@@ -567,7 +567,7 @@ local function BuildCommandBar(parent)
       Widgets.TTLine(tt, self.tooltipText, 0.9, 0.9, 0.9, true)
       Widgets.TTShow(tt)
     end)
-    b:SetScript("OnLeave", function() Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
+    Widgets.SetScript(b, "OnLeave", function() Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil) end)
     bar.buttons[i] = b
     prev = b
   end
@@ -606,7 +606,7 @@ local function AddChip(bar, prev, hubKey, text)
   chip.text = fs
   chip:SetWidth(fs:GetStringWidth() + 18)
   chip:RegisterForClicks("AnyUp")
-  chip:SetScript("OnClick", function() SetHubFilter(hubKey) end)
+  Widgets.SetScript(chip, "OnClick", function() SetHubFilter(hubKey) end)
   bar.chips[#bar.chips + 1] = chip
   return chip
 end
@@ -648,7 +648,7 @@ local function BuildHubBar(parent)
   local rfs = roi:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontHighlightSmall"))
   rfs:SetPoint("CENTER")
   roi.text = rfs
-  roi:SetScript("OnClick", function()
+  Widgets.SetScript(roi, "OnClick", function()
     local cur = MarketBrain.UI.State.minRoiOverride
     if cur then MarketBrain.UI.State.minRoiOverride = nil
     else MarketBrain.UI.State.minRoiOverride = math.max(MarketBrain.Config.Get("minRoi"), 25) end
@@ -697,7 +697,7 @@ local function BuildWatchEditor(parent)
   f.AddBtn:SetText(L.BTN_ADDWATCH)
   MB_SetSize(f.AddBtn, 80, 22)
   f.AddBtn:SetPoint("LEFT", f.Edit, "RIGHT", 6, 0)
-  f.AddBtn:SetScript("OnClick", function()
+  Widgets.SetScript(f.AddBtn, "OnClick", function()
     local t = f.Edit:GetText()
     if t and t ~= "" then RunCmd("watch " .. t)
     else Util.Error(L.WATCH_NEED_NAME) end
@@ -707,7 +707,7 @@ local function BuildWatchEditor(parent)
   f.AddTipBtn:SetText(L.BTN_ADDWATCH_TIP)
   MB_SetSize(f.AddTipBtn, 120, 22)
   f.AddTipBtn:SetPoint("LEFT", f.AddBtn, "RIGHT", 6, 0)
-  f.AddTipBtn:SetScript("OnClick", function()
+  Widgets.SetScript(f.AddTipBtn, "OnClick", function()
     local id = MarketBrain.Tooltips and MarketBrain.Tooltips.LastHoveredItemID
     if id then
       local name = MarketBrain.Util.ItemNameSafe(id) or tostring(id)
@@ -723,8 +723,8 @@ local function BuildWatchEditor(parent)
   f.DelBtn:SetText(L.BTN_DELWATCH)
   MB_SetSize(f.DelBtn, 80, 22)
   f.DelBtn:SetPoint("LEFT", f.AddTipBtn, "RIGHT", 6, 0)
-  f.DelBtn:SetScript("OnClick", function() RunCmd("unwatch ") end) -- handled below with selection
-  f.DelBtn:SetScript("OnClick", function()
+  Widgets.SetScript(f.DelBtn, "OnClick", function() RunCmd("unwatch ") end) -- handled below with selection
+  Widgets.SetScript(f.DelBtn, "OnClick", function()
     local sel = frame.WatchSelected
     if sel and sel.name then
       RunCmd("unwatch " .. sel.name)
@@ -755,8 +755,8 @@ local function BuildMainFrameInner()
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", function(self)
+  Widgets.SetScript(frame, "OnDragStart", frame.StartMoving)
+  Widgets.SetScript(frame, "OnDragStop", function(self)
     self:StopMovingOrSizing()
     MARKETBRAIN_DB = MARKETBRAIN_DB or {}
     local p, rP, x, y = self:GetPoint()
@@ -766,7 +766,7 @@ local function BuildMainFrameInner()
     frame:ClearAllPoints()
     frame:SetPoint(MARKETBRAIN_DB.pos[1], UIParent, MARKETBRAIN_DB.pos[2], MARKETBRAIN_DB.pos[3], MARKETBRAIN_DB.pos[4])
   end
-  frame:SetScript("OnHide", function() MarketBrain.UI.CloseAll() end)
+  Widgets.SetScript(frame, "OnHide", function() MarketBrain.UI.CloseAll() end)
   frame:Hide()
   tinsert(UISpecialFrames, "MarketBrainMainFrame")
 
@@ -799,7 +799,7 @@ local function BuildMainFrameInner()
   frame.CloseButton = CreateFrame("Button", nil, frame, closeTpl)
   MB_SetSize(frame.CloseButton, 24, 24)
   frame.CloseButton:SetPoint("TOPRIGHT", -6, -6)
-  frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
+  Widgets.SetScript(frame.CloseButton, "OnClick", function() frame:Hide() end)
 
   -- Settings gear button (top-right, next to close)
   frame.SettingsButton = CreateFrame("Button", nil, frame)
@@ -814,7 +814,7 @@ local function BuildMainFrameInner()
   MB_texAllPoints(gearHl)
   MarketBrain.UI.Widgets.texColor(gearHl, 1, 1, 1, 0.25)
   gearHl:Hide()
-  frame.SettingsButton:SetScript("OnEnter", function(self)
+  Widgets.SetScript(frame.SettingsButton, "OnEnter", function(self)
     gearHl:Show()
     local tt = (type(GameTooltip) == "table") and GameTooltip or nil
     if tt and Widgets.TTSetOwner(tt, self, "ANCHOR_LEFT") then
@@ -824,11 +824,11 @@ local function BuildMainFrameInner()
       Widgets.TTShow(tt)
     end
   end)
-  frame.SettingsButton:SetScript("OnLeave", function(self)
+  Widgets.SetScript(frame.SettingsButton, "OnLeave", function(self)
   if gearHl and type(gearHl.Hide) == "function" then pcall(function() gearHl:Hide() end) end
   Widgets.TTHide((type(GameTooltip)=="table") and GameTooltip or nil)
 end)
-  frame.SettingsButton:SetScript("OnClick", MarketBrain.UI.ToggleSettings)
+  Widgets.SetScript(frame.SettingsButton, "OnClick", MarketBrain.UI.ToggleSettings)
 
   -- Command bar (duplicates all slash commands); may be nil if Widgets
   -- failed to load — guard so the rest of the window still builds.
@@ -898,7 +898,7 @@ end)
     underline:Hide()
     btn.underline = underline
 
-    btn:SetScript("OnClick", function() SelectTab(t.key) end)
+    Widgets.SetScript(btn, "OnClick", function() SelectTab(t.key) end)
     prevBtn = btn
     frame.TabContainer.PagerButtons[i] = btn
   end
@@ -1004,7 +1004,7 @@ end)
   frame.HelpButton:SetText(L.BTN_HELP)
   MB_SetSize(frame.HelpButton, 70, 22)
   frame.HelpButton:SetPoint("BOTTOMRIGHT", -36, 8)
-  frame.HelpButton:SetScript("OnClick", function() RunCmd("help") end)
+  Widgets.SetScript(frame.HelpButton, "OnClick", function() RunCmd("help") end)
 
   -- Events -> refresh
   MarketBrain.Events.On(MarketBrain.Events.ANALYZED, "MainFrame", function()
@@ -1196,8 +1196,8 @@ function MarketBrain.UI.ToggleSettings()
     sf:SetPoint("CENTER")
     sf:SetMovable(true); sf:EnableMouse(true)
     sf:RegisterForDrag("LeftButton")
-    sf:SetScript("OnDragStart", sf.StartMoving)
-    sf:SetScript("OnDragStop", sf.StopMovingOrSizing)
+    Widgets.SetScript(sf, "OnDragStart", sf.StartMoving)
+    Widgets.SetScript(sf, "OnDragStop", sf.StopMovingOrSizing)
     pcall(function() sf:SetFrameStrata("DIALOG") end)
     local bd = sf:CreateTexture(nil, "BACKGROUND")
     MB_texAllPoints(bd)
@@ -1280,7 +1280,7 @@ function MarketBrain.UI.ToggleSettings()
     reset:SetText(L.BTN_RESET)
     MB_SetSize(reset, 150, 22)
     reset:SetPoint("BOTTOM", sf, "BOTTOM", 0, 16)
-    reset:SetScript("OnClick", function()
+    Widgets.SetScript(reset, "OnClick", function()
       for k, v in pairs(MarketBrain.Config.DEFAULTS) do MarketBrain.Config.Set(k, v) end
       sf.applyRefresh()
       RenderRows()

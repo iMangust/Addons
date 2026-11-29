@@ -199,7 +199,7 @@ end
 --------------------------------------------------------------------------------
 local frame = CreateFrame("Frame")
 pcall(function() frame:RegisterEvent("MERCHANT_SHOW") end)
-frame:SetScript("OnEvent", function()
+Widgets.SetScript(frame, "OnEvent", function()
   -- small delay so merchant item links resolve
   MarketBrain.AHCompat.After(0.5, function()
     local n = VendorCache.CaptureMerchant()

@@ -173,7 +173,7 @@ end)
 --------------------------------------------------------------------------------
 local linkWatcher = CreateFrame("Frame")
 local lastSeenLink = nil
-linkWatcher:SetScript("OnUpdate", function(self, elapsed)
+Widgets.SetScript(linkWatcher, "OnUpdate", function(self, elapsed)
   self.elapsed = (self.elapsed or 0) + elapsed
   if self.elapsed < 0.5 then return end
   self.elapsed = 0
@@ -351,7 +351,7 @@ SlashCmdList["MARKETBRAIN"] = function(input) Handler(input) end
 --------------------------------------------------------------------------------
 local startupFrame = CreateFrame("Frame")
 pcall(function() startupFrame:RegisterEvent("ADDON_LOADED") end)
-startupFrame:SetScript("OnEvent", function(self, event, addonName)
+Widgets.SetScript(startupFrame, "OnEvent", function(self, event, addonName)
   if addonName ~= "MarketBrain" then return end
   self:UnregisterEvent("ADDON_LOADED")
 
@@ -447,7 +447,7 @@ if not hookTicker then
   -- Fallback for clients without C_Timer tickers: OnUpdate-based polling frame
   local elapsed = 0
   local poller = CreateFrame("Frame")
-  poller:SetScript("OnUpdate", function(self, du)
+  Widgets.SetScript(poller, "OnUpdate", function(self, du)
     elapsed = elapsed + du
     if elapsed < 2 then return end
     elapsed = 0

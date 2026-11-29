@@ -350,10 +350,10 @@ function Widgets.NewButton(parent, name)
   function b:Is_Enabled() return self.enabled_ ~= false end
 
   b:RegisterForClicks("LeftButtonUp")
-  b:SetScript("OnMouseDown", function(self)
+  Widgets.SetScript(b, "OnMouseDown", function(self)
     Widgets.texColor(self.bgTex, SKIN_PUSH.r, SKIN_PUSH.g, SKIN_PUSH.b, 1)
   end)
-  b:SetScript("OnMouseUp", function(self)
+  Widgets.SetScript(b, "OnMouseUp", function(self)
     Widgets.texColor(self.bgTex, SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
   end)
   return b
@@ -366,14 +366,14 @@ function Widgets.Button(parent, text, w, h, onClick, tip)
   local b = Widgets.NewButton(parent)
   b:SetText(text)
   Widgets.SetSize(b, w or 120, h or 24)
-  b:SetScript("OnClick", onClick)
+  Widgets.SetScript(b, "OnClick", onClick)
   if tip then
     b.tooltipTitle = text
     b.tooltipText = tip
-    b:SetScript("OnEnter", function(self)
+    Widgets.SetScript(b, "OnEnter", function(self)
       Widgets.Tip(self, self.tooltipTitle, self.tooltipText, "ANCHOR_RIGHT")
     end)
-    b:SetScript("OnLeave", function() Widgets.TTHide(TT()) end)
+    Widgets.SetScript(b, "OnLeave", function() Widgets.TTHide(TT()) end)
   end
   return b
 end
@@ -416,7 +416,7 @@ function Widgets.Check(parent, configKey, label, onToggle)
     end
   end
   cb.configKey = configKey
-  cb:SetScript("OnClick", function(self)
+  Widgets.SetScript(cb, "OnClick", function(self)
     local v = Widgets.GetChecked(self)
     v = not v
     Widgets.SetChecked(self, v)
@@ -484,13 +484,13 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
   local function updateLabel(v)
     s.textFS:SetText(label .. ": " .. (fmtFn and fmtFn(v) or tostring(v)))
   end
-  s:SetScript("OnValueChanged", function(self, v)
+  Widgets.SetScript(s, "OnValueChanged", function(self, v)
     v = math.floor(v + 0.5)
     updateLabel(v)
     MarketBrain.Config.Set(configKey, v)
   end)
   -- re-render list only when user releases the slider (avoid thrashing)
-  s:SetScript("OnMouseUp", function(self)
+  Widgets.SetScript(s, "OnMouseUp", function(self)
     if self.onDone then self.onDone(self:GetValue()) end
   end)
   function s:Refresh()
@@ -554,7 +554,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
     mfs:SetPoint("LEFT", mb, "LEFT", 8, 0)
     mfs:SetText(opt.text)
     mb.value = opt.value
-    mb:SetScript("OnClick", function(self)
+    Widgets.SetScript(mb, "OnClick", function(self)
       menu:Hide()
       setFn(self.value)
       dd:Refresh()
@@ -564,7 +564,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
   menu:SetHeight(#options * 18 + 12)
   menu:SetWidth(200)
 
-  button:SetScript("OnClick", function(self)
+  Widgets.SetScript(button, "OnClick", function(self)
     if menu:IsShown() then menu:Hide() return end
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", 0, -2)
@@ -603,7 +603,7 @@ function Widgets.SortHeader(parent, text, width, onClick)
   local enter = b:CreateTexture(nil, "HIGHLIGHT")
   Widgets.texAllPoints(enter)
   Widgets.texColor(enter, 0.3, 0.6, 1, 0.2)
-  b:SetScript("OnClick", onClick)
+  Widgets.SetScript(b, "OnClick", onClick)
   function b:SetActive(arrow)
     -- vanilla-safe SetShown alternative (SetShown is not on all Forever widgets)
     if arrow then hl:Show() else hl:Hide() end

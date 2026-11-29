@@ -169,7 +169,7 @@ local function DriverUpdate(self, elapsed)
   end
   if not hasAny then self:Hide() end
 end
-timerDriver:SetScript("OnUpdate", DriverUpdate)
+Widgets.SetScript(timerDriver, "OnUpdate", DriverUpdate)
 
 local function Schedule(delaySec, fn, repeats)
   local task = { remain = delaySec, fn = fn, repeats = repeats, interval = delaySec, cancelled = false }
@@ -214,7 +214,7 @@ AHCompat.APIReady = false
 local resolveFrame = CreateFrame("Frame")
 resolveFrame:Hide()
 local tries = 0
-resolveFrame:SetScript("OnUpdate", function(self, elapsed)
+Widgets.SetScript(resolveFrame, "OnUpdate", function(self, elapsed)
   self.elapsed = (self.elapsed or 0) + elapsed
   if self.elapsed < 1 then return end
   self.elapsed = 0
@@ -286,7 +286,7 @@ local function GetPoller()
   poller.timeout = 0
   poller.lastCount = -1
   poller.stableTicks = 0
-  poller:SetScript("OnUpdate", function(self, elapsed)
+  Widgets.SetScript(poller, "OnUpdate", function(self, elapsed)
     self.elapsed = (self.elapsed or 0) + elapsed
     if self.elapsed < 0.25 then return end -- sample 4x/sec max
     self.elapsed = 0

@@ -153,7 +153,7 @@ end
 local hooked = false
 local mbTipHook = CreateFrame("Frame")
 pcall(function() mbTipHook:RegisterEvent("ADDON_LOADED") end)
-mbTipHook:SetScript("OnEvent", function(self, event, addonName)
+Widgets.SetScript(mbTipHook, "OnEvent", function(self, event, addonName)
   if addonName ~= "MarketBrain" or hooked then return end
   hooked = true
 

@@ -148,7 +148,7 @@ local function HandlePageArrived()
   end
 end
 
-scanFrame:SetScript("OnEvent", function(self, event, ...)
+Widgets.SetScript(scanFrame, "OnEvent", function(self, event, ...)
   if event == "AUCTION_HOUSE_CLOSED" then
     MarketBrain.AHCompat.CancelWait()
     FinishScan(false, "AH_CLOSED")
@@ -220,14 +220,14 @@ local function PassiveCapture()
   end
 end
 
-passiveFrame:SetScript("OnEvent", function(self, event)
+Widgets.SetScript(passiveFrame, "OnEvent", function(self, event)
   if event == MarketBrain.AHCompat.EventName then PassiveCapture() end
 end)
 
 -- No-event clients: sample the list view periodically while the AH is open.
 if not MarketBrain.AHCompat.HasEvent() then
   local acc = 0
-  passiveFrame:SetScript("OnUpdate", function(self, elapsed)
+  Widgets.SetScript(passiveFrame, "OnUpdate", function(self, elapsed)
     acc = acc + elapsed
     if acc < 1 then return end
     acc = 0
