@@ -677,19 +677,20 @@ local function BuildWatchEditor(parent)
 
   f.Edit = NewEditBox(f, nil)
   MB_SetSize(f.Edit, 180, 22)
-  f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0)
-  f.Edit:SetAutoFocus(false)
-  f.Edit:SetHintTooltip(0)
+  pcall(function() f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0) end)
+  pcall(function() f.Edit:SetAutoFocus(false) end)
+  -- NOTE: SetHintTooltip / EnableKeyboardMode are retail-only APIs; calling
+  -- them on the WoW Forever vanilla core raises "attempt to call a nil value".
   local hint = f:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontDisableSmall"))
-  hint:SetPoint("LEFT", f.Edit, "LEFT", 6, 0)
-  hint:SetText(L.WATCH_PLACEHOLDER)
+  pcall(function() hint:SetPoint("LEFT", f.Edit, "LEFT", 6, 0) end)
+  pcall(function() hint:SetText(L.WATCH_PLACEHOLDER) end)
   f.Hint = hint
-  f.Edit:SetScript("OnTextChanged", function(self)
-    Show(hint, self:GetText() == "")
+  Widgets.SetScript(f.Edit, "OnTextChanged", function(self)
+    Show(hint, (self:GetText() or "") == "")
   end)
-  f.Edit:SetScript("OnEnterPressed", function(self)
+  Widgets.SetScript(f.Edit, "OnEnterPressed", function(self)
     RunCmd("watch " .. (self:GetText() or ""))
-    self:SetText("") hint:Show()
+    pcall(function() self:SetText("") end) hint:Show()
   end)
 
   f.AddBtn = Widgets.NewButton(f)
@@ -843,14 +844,14 @@ end)
     pcall(function() frame.SearchBox:SetAutoFocus(false) end)
     pcall(function() frame.SearchBox:SetText(L.SEARCH_HINT) end)
     pcall(function() frame.SearchBox:SetFontObject(GameFontDisableSmall) end)
-    frame.SearchBox:SetScript("OnFocusReceived", function(self)
+    Widgets.SetScript(frame.SearchBox, "OnFocusReceived", function(self)
       local cur = nil; pcall(function() cur = self:GetText() end)
       if cur == L.SEARCH_HINT then
         pcall(function() self:SetText("") self:SetFontObject(GameFontHighlightSmall) end)
       end
     end)
-    frame.SearchBox:SetScript("OnEscapePressed", function(self) pcall(function() self:ClearFocus() end) end)
-    frame.SearchBox:SetScript("OnTextChanged", function() RenderRows() end)
+    Widgets.SetScript(frame.SearchBox, "OnEscapePressed", function(self) pcall(function() self:ClearFocus() end) end)
+    Widgets.SetScript(frame.SearchBox, "OnTextChanged", function() RenderRows() end)
   end
 
   -- Tabs (icon buttons with counts)
@@ -957,7 +958,7 @@ end)
     if type(scroll.SetVerticalScroll) ~= "function" then scroll.SetVerticalScroll = function() end end
     if type(scroll.GetVerticalScroll) ~= "function" then scroll.GetVerticalScroll = function() return 0 end end
     local sb = scroll.scrollbar
-    scroll:SetScript("OnMouseWheel", function(self, d)
+    Widgets.SetScript(scroll, "OnMouseWheel", function(self, d)
       local child = self:GetScrollChild()
       if not child then return end
       local max = math.max(0, child:GetHeight() - self:GetHeight())

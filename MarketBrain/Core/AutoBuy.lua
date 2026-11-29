@@ -290,7 +290,8 @@ function AutoBuy.Init()
   if AutoBuy.Frame then return end
   local f = CreateFrame("Button", "MarketBrainAutoBuyButton", UIParent)
   MB_SetSize(f, 1, 1); f:ClearAllPoints(); f:SetPoint("CENTER")
-  f:SetMotionScriptsWhileDisabled(true)
+  -- SetMotionScriptsWhileDisabled is retail-era; may be absent on Forever core.
+  pcall(function() f:SetMotionScriptsWhileDisabled(true) end)
   f:RegisterForClicks("AnyUp")
   f:SetScript("OnClick", function() AutoBuy.ArmNext() end)
   f:SetScript("OnShow", function() f:Hide() end)

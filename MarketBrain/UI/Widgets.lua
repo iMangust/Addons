@@ -22,6 +22,33 @@ local Util = MarketBrain.Util
 
 local function has(obj, m) return obj and type(obj[m]) == "function" end
 
+-- WoW Forever (vanilla 16001) does NOT implement the retail two-argument form
+-- SetScript(name, nil) for clearing scripts; it raises
+-- "bad argument #2 to 'SetScript'". Clearing is done by assigning nil.
+function Widgets.ClearScript(obj, name)
+  if not obj then return end
+  if not pcall(function() obj:SetScript(name, nil) end) then
+    pcall(function() obj[name] = nil end)
+  end
+end
+
+-- Safe SetScript wrapper: never crashes on unsupported script types or on
+-- nil handlers in the vanilla core.
+function Widgets.SetScript(obj, name, fn)
+  if not obj then return false end
+  if fn == nil then
+    Widgets.ClearScript(obj, name)
+    return true
+  end
+  local ok = pcall(function() obj:SetScript(name, fn) end)
+  if not ok then
+    -- Some exotic script names may be unknown to this core; store manually so
+    -- any manual dispatch still works, without raising an error.
+    pcall(function() obj["MB_" .. name] = fn end)
+  end
+  return ok
+end
+
 -- Call a method if it exists; otherwise run an optional fallback closure.
 local function safeCall(obj, method, fallback, a1, a2, a3, a4)
   if obj and type(obj[method]) == "function" then

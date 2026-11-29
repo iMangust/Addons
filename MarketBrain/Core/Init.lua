@@ -452,6 +452,12 @@ if not hookTicker then
     if elapsed < 2 then return end
     elapsed = 0
     local ok, registered = pcall(Init.RegisterAuctionatorHooks)
-    if ok and registered then self:SetScript("OnUpdate", nil) end
+    if ok and registered then
+      -- WoW Forever (vanilla 16001) rejects SetScript(name, nil) with
+      -- "bad argument #2". Clear the script by direct field assignment.
+      local W = MarketBrain.UI and MarketBrain.UI.Widgets
+      if W and W.ClearScript then W.ClearScript(self, "OnUpdate")
+      else pcall(function() self.OnUpdate = nil end) end
+    end
   end)
 end
