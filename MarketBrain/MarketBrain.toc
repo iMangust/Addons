@@ -15,6 +15,7 @@
 Embeds.xml
 
 Core\Util.lua
+Core\Compat.lua
 Core\Config.lua
 Core\Events.lua
 Core\AHCompat.lua

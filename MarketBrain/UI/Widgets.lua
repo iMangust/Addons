@@ -22,31 +22,26 @@ local Util = MarketBrain.Util
 
 local function has(obj, m) return obj and type(obj[m]) == "function" end
 
--- WoW Forever (vanilla 16001) does NOT implement the retail two-argument form
--- SetScript(name, nil) for clearing scripts; it raises
--- "bad argument #2 to 'SetScript'". Clearing is done by assigning nil.
-function Widgets.ClearScript(obj, name)
-  if not obj then return end
-  if not pcall(function() obj:SetScript(name, nil) end) then
-    pcall(function() obj[name] = nil end)
+-- NOTE: Widgets.SetScript / ClearScript / CreateFrame / SetSize / texColor /
+-- backdrop & tooltip helpers are defined in Core/Compat.lua which is loaded
+-- BEFORE this file (see MarketBrain.toc). They must NOT be redefined here --
+-- a previous duplicate definition shadowed the compat version with code that
+-- touched missing methods directly, causing "attempt to call a nil value".
+if not Widgets.SetScript then
+  -- Defensive fallback: only if Compat.lua somehow failed to load.
+  function Widgets.SetScript(obj, name, fn)
+    if not obj then return false end
+    if fn == nil then
+      if not pcall(function() obj:SetScript(name, nil) end) then
+        pcall(function() obj[name] = nil end)
+      end
+      return true
+    end
+    local ok = pcall(function() obj:SetScript(name, fn) end)
+    if not ok then pcall(function() obj["MB_" .. name] = fn end) end
+    return ok
   end
-end
-
--- Safe SetScript wrapper: never crashes on unsupported script types or on
--- nil handlers in the vanilla core.
-function Widgets.SetScript(obj, name, fn)
-  if not obj then return false end
-  if fn == nil then
-    Widgets.ClearScript(obj, name)
-    return true
-  end
-  local ok = pcall(function() obj:SetScript(name, fn) end)
-  if not ok then
-    -- Some exotic script names may be unknown to this core; store manually so
-    -- any manual dispatch still works, without raising an error.
-    pcall(function() obj["MB_" .. name] = fn end)
-  end
-  return ok
+  Widgets.ClearScript = function(obj, name) return Widgets.SetScript(obj, name, nil) end
 end
 
 -- Call a method if it exists; otherwise run an optional fallback closure.
