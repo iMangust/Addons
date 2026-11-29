@@ -344,7 +344,7 @@ function Widgets.NewButton(parent, name)
   end
   function b:Is_Enabled() return self.enabled_ ~= false end
 
-  b:RegisterForClicks("LeftButtonUp")
+  if b.RegisterForClicks then pcall(function() b:RegisterForClicks("LeftButtonUp") end) end
   Widgets.SetScript(b, "OnMouseDown", function(self)
     Widgets.texColor(self.bgTex, SKIN_PUSH.r, SKIN_PUSH.g, SKIN_PUSH.b, 1)
   end)
@@ -522,7 +522,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
 
   local button = CreateFrame("Button", nil, dd)
   Widgets.texAllPoints(button)
-  button:RegisterForClicks("LeftButtonUp")
+  if button.RegisterForClicks then pcall(function() button:RegisterForClicks("LeftButtonUp") end) end
 
   local menu = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate")
   menu:Hide()

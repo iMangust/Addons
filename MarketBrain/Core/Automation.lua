@@ -68,9 +68,9 @@ function Auto.Tick()
 
   -- 2) opportunistic FULL scan if we happen to be at an AH and data is old
   local maxAge = (cfg("autoRescanHours") or 6) * 3600
-  if Events.IsAHOpen() and (time() - Auto.LastFullScan) > maxAge then
+  if Events.IsAHOpen() and (GetTime() - Auto.LastFullScan) > maxAge then
     if not MarketBrain.Scanner.Scanning then
-      Auto.LastFullScan = time()
+      Auto.LastFullScan = GetTime()
       Util.Message("Авто-режим: вы на аукционе, запускаю полный скан…")
       MarketBrain.Scanner.StartFullScan()
     end
@@ -193,7 +193,7 @@ function Auto.LogPosted(name, price)
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   local log = MARKETBRAIN_DB.postLog
   if not log then log = {}; MARKETBRAIN_DB.postLog = log end
-  log[#log+1] = { name = name, price = price, ts = time() }
+  log[#log+1] = { name = name, price = price, ts = GetTime() }
   while #log > 200 do table.remove(log, 1) end
 end
 
@@ -207,7 +207,7 @@ end
 -- Wire-up: start scheduler when analysis pipeline first runs / login
 --------------------------------------------------------------------------------
 Events.On(Events.SCAN_FINISHED, "Automation", function(success)
-  if success and Auto.IsEnabled() then Auto.LastFullScan = time() end
+  if success and Auto.IsEnabled() then Auto.LastFullScan = GetTime() end
 end)
 
 function Auto.Init()

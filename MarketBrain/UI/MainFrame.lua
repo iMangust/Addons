@@ -605,7 +605,7 @@ local function AddChip(bar, prev, hubKey, text)
   fs:SetText(text)
   chip.text = fs
   chip:SetWidth(fs:GetStringWidth() + 18)
-  chip:RegisterForClicks("AnyUp")
+  if chip.RegisterForClicks then pcall(function() chip:RegisterForClicks("AnyUp") end) end
   Widgets.SetScript(chip, "OnClick", function() SetHubFilter(hubKey) end)
   bar.chips[#bar.chips + 1] = chip
   return chip
@@ -743,7 +743,7 @@ end
 local function BuildMainFrameInner()
 
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-  local bd = frame:CreateTexture(nil, "BACKGROUND")
+  local bd = MB_SAFE_TEX(frame, nil, "BACKGROUND")
   MB_texAllPoints(bd)
   MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
   if BackdropTemplateMixin and type(frame.ApplyBackdrop) == "function" then
@@ -752,15 +752,15 @@ local function BuildMainFrameInner()
   end
   MB_SetSize(frame, 900, 640)
   frame:SetPoint("CENTER")
-  frame:SetMovable(true)
+  if frame.SetMovable then pcall(function() frame:SetMovable(true) end) end
   frame:EnableMouse(true)
-  frame:RegisterForDrag("LeftButton")
+  if frame.RegisterForDrag then pcall(function() frame:RegisterForDrag("LeftButton") end) end
   Widgets.SetScript(frame, "OnDragStart", frame.StartMoving)
   Widgets.SetScript(frame, "OnDragStop", function(self)
-    self:StopMovingOrSizing()
+    if self.StopMovingOrSizing then pcall(function() self:StopMovingOrSizing() end) end
     MARKETBRAIN_DB = MARKETBRAIN_DB or {}
-    local p, rP, x, y = self:GetPoint()
-    MARKETBRAIN_DB.pos = { p, rP, x, y }
+    local ok, p, rP, x, y = pcall(function() return self:GetPoint() end)
+    if ok and p then MARKETBRAIN_DB.pos = { p, rP, x, y } end
   end)
   if MARKETBRAIN_DB and MARKETBRAIN_DB.pos then
     frame:ClearAllPoints()
@@ -768,14 +768,22 @@ local function BuildMainFrameInner()
   end
   Widgets.SetScript(frame, "OnHide", function() MarketBrain.UI.CloseAll() end)
   frame:Hide()
-  tinsert(UISpecialFrames, "MarketBrainMainFrame")
+  if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "MarketBrainMainFrame") end
 
-  -- Header band
-  local headerBg = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+  
+-- Safe texture creator: returns nil instead of raising when the parent object
+-- lacks CreateTexture (strict vanilla cores / partially built frames).
+local function MB_SAFE_TEX(parent, layer, sublevel)
+  if not parent or type(parent.CreateTexture) ~= "function" then return nil end
+  local ok, tex = pcall(function() return parent:CreateTexture(nil, layer, nil, sublevel) end)
+  return ok and tex or nil
+end
+-- Header band
+  local headerBg = MB_SAFE_TEX(frame, nil, "BACKGROUND", nil, 1)
   headerBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
   headerBg:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -46)
   MarketBrain.UI.Widgets.texColor(headerBg, 0.16, 0.16, 0.22, 0.9)
-  local goldLine = frame:CreateTexture(nil, "ARTWORK")
+  local goldLine = MB_SAFE_TEX(frame, nil, "ARTWORK")
   goldLine:SetHeight(1)
   goldLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -46)
   goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
@@ -1068,7 +1076,7 @@ end
 -- Status / open-close / row click
 --------------------------------------------------------------------------------
 function MarketBrain.UI.UpdateStatus()
-  if not frame then return end
+  if not frame or not frame.StatusText then return end
   local res = MarketBrain.Engine.Results
   if res then
     frame.StatusText:SetText(string.format("Сделок: купить %d | продать %d | арбитраж %d | вендор %d",
@@ -1194,19 +1202,19 @@ function MarketBrain.UI.ToggleSettings()
     sf = CreateFrame("Frame", "MarketBrainSettingsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
     MB_SetSize(sf, 430, 560)
     sf:SetPoint("CENTER")
-    sf:SetMovable(true); sf:EnableMouse(true)
-    sf:RegisterForDrag("LeftButton")
+    if sf.SetMovable then pcall(function() sf:SetMovable(true) end) end; sf:EnableMouse(true)
+    if sf.RegisterForDrag then pcall(function() sf:RegisterForDrag("LeftButton") end) end
     Widgets.SetScript(sf, "OnDragStart", sf.StartMoving)
-    Widgets.SetScript(sf, "OnDragStop", sf.StopMovingOrSizing)
+    Widgets.SetScript(sf, "OnDragStop", function(self) if self.StopMovingOrSizing then pcall(function() self:StopMovingOrSizing() end) end end)
     pcall(function() sf:SetFrameStrata("DIALOG") end)
-    local bd = sf:CreateTexture(nil, "BACKGROUND")
+    local bd = MB_SAFE_TEX(sf, nil, "BACKGROUND")
     MB_texAllPoints(bd)
     MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
     if BackdropTemplateMixin and type(sf.ApplyBackdrop) == "function" then
       sf.backdropInfo = { edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 12 }
       pcall(function() sf:ApplyBackdrop() end)
     end
-    tinsert(UISpecialFrames, "MarketBrainSettingsFrame")
+    if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "MarketBrainSettingsFrame") end
     if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end
     local closeTpl = _G["UIPanelCloseButtonDefaultAnchors"] and "UIPanelCloseButtonDefaultAnchors" or "UIPanelCloseButton"
     sf.CloseButton = CreateFrame("Button", nil, sf, closeTpl)

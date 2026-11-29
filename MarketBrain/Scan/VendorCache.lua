@@ -83,7 +83,7 @@ function VendorCache.CaptureMerchant()
         local entry = VendorCache.GetOrCreate(itemID, link)
         if price and price > 0 then
           entry.vendored = price
-          entry.lastUpdate = time()
+          entry.lastUpdate = GetTime()
           captured = captured + 1
         end
       end
@@ -102,7 +102,7 @@ function VendorCache.CaptureMerchant()
             if sell and sell > 0 then
               local entry = VendorCache.GetOrCreate(itemID, link)
               entry.vendorb = sell
-              entry.lastUpdate = time()
+              entry.lastUpdate = GetTime()
               captured = captured + 1
             end
           end
@@ -186,7 +186,7 @@ function VendorCache.MergeAuctionator()
       local e = VendorCache.GetOrCreate(itemID)
       if not e.vendored then
         e.vendored = price
-        e.lastUpdate = time()
+        e.lastUpdate = GetTime()
         merged = merged + 1
       end
     end

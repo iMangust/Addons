@@ -57,7 +57,7 @@ local function RecordLot(hubKey, itemID, link, stackSize, buyout, available, rem
     if #stats.ageSamples < 25 then stats.ageSamples[#stats.ageSamples+1] = remainingSec end
     if remainingSec <= 1800 then stats.expiringSoon = true end
   end
-  stats.lastUpdate = time()
+  stats.lastUpdate = GetTime()
 end
 
 -- Process whatever is currently in the "list" view of the legacy AH.
@@ -134,7 +134,7 @@ local function HandlePageArrived()
 
   -- Stop when a short/empty page arrives (end of results) or the cap is hit.
   if n < scanState.perPage or scanState.attempts >= scanState.maxPages then
-    Scanner.LastFullScan[scanState.hub] = time()
+    Scanner.LastFullScan[scanState.hub] = GetTime()
     FinishScan(true)
   else
     -- request next page by offset
@@ -216,7 +216,7 @@ local function PassiveCapture()
   local n = MarketBrain.AHCompat.NumAuctions("list")
   if n > 0 then
     ProcessListView(hub)
-    Scanner.LastPassive = time()
+    Scanner.LastPassive = GetTime()
   end
 end
 
@@ -248,7 +248,7 @@ function Scanner.MergeAuctionatorDB()
   for itemID, entry in pairs(Scanner.Items) do
     local hasFresh = false
     for _, s in pairs(entry.hubs or {}) do
-      if s.lastUpdate and (time() - s.lastUpdate) < 6 * 3600 then hasFresh = true break end
+      if s.lastUpdate and (GetTime() - s.lastUpdate) < 6 * 3600 then hasFresh = true break end
     end
     if not hasFresh then
       local price = MarketBrain.Util.AHPriceByItemID(itemID)
@@ -265,7 +265,7 @@ function Scanner.MergeAuctionatorDB()
           stats.max = price
           stats.sum = price
           stats.count = 1
-          stats.lastUpdate = time()
+          stats.lastUpdate = GetTime()
           merged = merged + 1
         end
       end

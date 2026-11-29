@@ -18,7 +18,7 @@ function MF.RecordDaily()
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   local hist = MARKETBRAIN_DB.priceHistory or {}
   MARKETBRAIN_DB.priceHistory = hist
-  local day = math.floor(time() / DAY)
+  local day = math.floor(GetTime() / DAY)
   for itemID, entry in pairs(MarketBrain.Scanner.Items or {}) do
     if entry.name then
       local key = tostring(itemID)
@@ -60,7 +60,7 @@ local function trendPct(itemID, days)
   if not hist then return nil end
   local h = hist[tostring(itemID)]
   if not h then return nil end
-  local now = math.floor(time() / DAY)
+  local now = math.floor(GetTime() / DAY)
   local bestSeries, bestPoints = nil, 0
   for _, d in pairs(h) do
     local n = 0
@@ -103,7 +103,7 @@ end
 -- Анализ (вызывается после Engine.Analyze)
 --------------------------------------------------------------------------------
 function MF.Analyze()
-  local res = { generated = time(), cashflow = {}, moving = {}, lowStock = {}, sniper = {} }
+  local res = { generated = GetTime(), cashflow = {}, moving = {}, lowStock = {}, sniper = {} }
   local Config = MarketBrain.Config
   local minProfit = Config.Get("minProfitPerUnit") or 500
   local minRoi = Config.Get("minROI") or Config.Get("minRoi") or 10

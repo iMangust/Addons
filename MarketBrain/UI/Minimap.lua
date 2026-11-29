@@ -45,13 +45,15 @@ function Minimap.Init()
 
   -- Visible textured background so the button is unmistakable even without an
   -- icon asset (WoW Forever may lack Interface/Compartment/LargeIcon-Auctionator).
-  local bg = btn:CreateTexture(nil, "BACKGROUND")
-  bg:SetPoint("CENTER", btn, "CENTER")
-  MB_SetSize(bg, 36, 36)
-  bg:SetTexture("Interface/Buttons/Ui-SmallPet-Battleground")
-  bg:SetVertexColor(0.2, 0.8, 1)
+  local bg = (btn.CreateTexture) and btn:CreateTexture(nil, "BACKGROUND")
+  if bg then
+    pcall(function() bg:SetPoint("CENTER", btn, "CENTER") end)
+    MB_SetSize(bg, 36, 36)
+    pcall(function() bg:SetTexture("Interface/Buttons/Ui-SmallPet-Battleground") end)
+    pcall(function() bg:SetVertexColor(0.2, 0.8, 1) end)
+  end
 
-  local normal = btn:CreateTexture(nil, "ARTWORK")
+  local normal = (btn.CreateTexture) and btn:CreateTexture(nil, "ARTWORK")
   normal:SetAllPoints(btn)
   normal:SetTexture("Interface/MINIMAP/UI-Minimap-Background")
   pcall(function() btn:SetNormalTexture(normal) end)
@@ -88,7 +90,7 @@ function Minimap.Init()
   Widgets.SetScript(btn, "OnLeave", function(self)
     if self.__hl then self.__hl:Hide() end
   end)
-  btn:RegisterForClicks("LeftButtonUp")
+  if btn.RegisterForClicks then pcall(function() btn:RegisterForClicks("LeftButtonUp") end) end
   Widgets.SetScript(btn, "OnClick", function()
     if MarketBrain.UI.Toggle then MarketBrain.UI.Toggle() end
   end)

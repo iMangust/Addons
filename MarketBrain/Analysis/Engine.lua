@@ -105,11 +105,11 @@ end
 
 local function freshEnough(stats)
   if not stats or not stats.lastUpdate then return false end
-  return (time() - stats.lastUpdate) < 6 * 3600 -- data older than 6h is stale
+  return (GetTime() - stats.lastUpdate) < 6 * 3600 -- data older than 6h is stale
 end
 
 function Engine.Analyze()
-  local res = { generated = time(), buyCheap = {}, sellHigh = {}, arb = {}, vendor = {}, watch = {} }
+  local res = { generated = GetTime(), buyCheap = {}, sellHigh = {}, arb = {}, vendor = {}, watch = {} }
 
   for itemID, entry in pairs(MarketBrain.Scanner.Items) do
     if entry.name then
@@ -294,7 +294,7 @@ end
 function Engine.saveHistory()
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   MARKETBRAIN_DB.history = MARKETBRAIN_DB.history or {}
-  local day = math.floor(time() / 86400)
+  local day = math.floor(GetTime() / 86400)
   for itemID, entry in pairs(MarketBrain.Scanner.Items) do
     -- cheapest current min across ALL hubs
     local minNow = nil
@@ -349,7 +349,7 @@ function Engine.detectOpportunities(res)
   MARKETBRAIN_DB = MARKETBRAIN_DB or {}
   local seen = MARKETBRAIN_DB.announced
   if not seen then seen = {}; MARKETBRAIN_DB.announced = seen end
-  local now = time()
+  local now = GetTime()
 
   -- prune stale entries (>24h)
   for k, ts in pairs(seen) do

@@ -3,7 +3,8 @@
 MarketBrain = MarketBrain or {}
 
 local Util = MarketBrain.Util
-local L = MarketBrain.L
+local L = MarketBrain.L or {}
+setmetatable(L, {__index=function(_,k) return k end})
 local Events = MarketBrain.Events
 
 local Init = {}
@@ -97,7 +98,7 @@ function Init.SyncFromAuctionator()
         if not s or s.fromAuct then
           entry.hubs[hub] = {
             min = price, max = price, sum = price, count = 1, units = 1,
-            lastUpdate = time(), bestLink = nil, fromAuct = true,
+            lastUpdate = GetTime(), bestLink = nil, fromAuct = true,
           }
           synced = synced + 1
         end

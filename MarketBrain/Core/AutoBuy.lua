@@ -40,7 +40,8 @@ MarketBrain.AutoBuy = {}
 local AutoBuy = MarketBrain.AutoBuy
 
 local Util = MarketBrain.Util
-local L = MarketBrain.L
+local L = MarketBrain.L or {}
+setmetatable(L, {__index=function(_,k) return k end})
 local Events = MarketBrain.Events
 
 AutoBuy.Queue = {}        -- pending deals [{ id, name, maxUnit, hub, profit, roi }]
@@ -292,7 +293,7 @@ function AutoBuy.Init()
   MB_SetSize(f, 1, 1); f:ClearAllPoints(); f:SetPoint("CENTER")
   -- SetMotionScriptsWhileDisabled is retail-era; may be absent on Forever core.
   pcall(function() f:SetMotionScriptsWhileDisabled(true) end)
-  f:RegisterForClicks("AnyUp")
+  if f.RegisterForClicks then pcall(function() f:RegisterForClicks("AnyUp") end) end
   Widgets.SetScript(f, "OnClick", function() AutoBuy.ArmNext() end)
   Widgets.SetScript(f, "OnShow", function() f:Hide() end)
   AutoBuy.Frame = f

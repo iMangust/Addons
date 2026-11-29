@@ -222,7 +222,7 @@ function Util.VendorBuyPrice(itemID)
 end
 
 function Util.TimeSince(ts)
-  local d = time() - ts
+  local d = GetTime() - ts
   if d < 60 then return "<1 мин" end
   if d < 3600 then return math.floor(d / 60) .. " мин" end
   if d < 86400 then return string.format("%.1f ч", d / 3600) end
