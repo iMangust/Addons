@@ -28,14 +28,14 @@ local function MakeRow(parent, index)
   if not row.bg then
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints(true)
-    row.bg:SetColorTexture(0, 0, 0, 0.35)
+    MarketBrain.UI.Widgets.texColor(row.bg, 0, 0, 0, 0.35)
     local alt = row:CreateTexture(nil, "BACKGROUND", nil, 1)
     alt:SetAllPoints(true)
-    alt:SetColorTexture(0.18, 0.18, 0.24, 0.45)
+    MarketBrain.UI.Widgets.texColor(alt, 0.18, 0.18, 0.24, 0.45)
     row.altBg = alt
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(true)
-    hl:SetColorTexture(0.3, 0.6, 1, 0.25)
+    MarketBrain.UI.Widgets.texColor(hl, 0.3, 0.6, 1, 0.25)
     -- colored quality stripe on the left edge
     local stripe = row:CreateTexture(nil, "OVERLAY")
     stripe:SetWidth(3)
@@ -318,7 +318,7 @@ local function RenderRows()
       -- quality stripe
       local qc = ITEM_QUALITY_COLORS[deal.quality or 0]
       if qc then
-        row.stripe:SetColorTexture(qc.r, qc.g, qc.b, 0.9)
+        MarketBrain.UI.Widgets.texColor(row.stripe, qc.r, qc.g, qc.b, 0.9)
         row.stripe:Show()
       else
         row.stripe:Hide()
@@ -450,7 +450,7 @@ function MarketBrain.UI.SelectWatch(deal, row)
   if not row.selTex then
     row.selTex = row:CreateTexture(nil, "OVERLAY")
     row.selTex:SetAllPoints(true)
-    row.selTex:SetColorTexture(0.2, 0.45, 0.9, 0.35)
+    MarketBrain.UI.Widgets.texColor(row.selTex, 0.2, 0.45, 0.9, 0.35)
     local border = row.selTex
     border:SetDrawLayer("OVERLAY", 1)
   end
@@ -539,7 +539,7 @@ local function SetHubFilter(hub)
   MarketBrain.UI.State.hubFilter = hub
   for _, chip in ipairs(frame.HubBar.chips) do
     local on = chip.hub == hub
-    chip.bg:SetColorTexture(on and 0.15 or 0, on and 0.35 or 0.2, on and 0.7 or 0.35, on and 0.9 or 0.6)
+    MarketBrain.UI.Widgets.texColor(chip.bg, on and 0.15 or 0, on and 0.35 or 0.2, on and 0.7 or 0.35, on and 0.9 or 0.6)
     chip.text:SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.7)
   end
   RenderRows()
@@ -553,11 +553,11 @@ local function AddChip(bar, prev, hubKey, text)
   else chip:SetPoint("LEFT", bar, "LEFT", 0, 0) end
   local bg = chip:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(true)
-  bg:SetColorTexture(0, 0.2, 0.35, 0.6)
+  MarketBrain.UI.Widgets.texColor(bg, 0, 0.2, 0.35, 0.6)
   chip.bg = bg
   local bd = chip:CreateTexture(nil, "BORDER")
   bd:SetAllPoints(true)
-  bd:SetColorTexture(0.4, 0.6, 0.8, 0.5)
+  MarketBrain.UI.Widgets.texColor(bd, 0.4, 0.6, 0.8, 0.5)
   local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   fs:SetPoint("CENTER")
   fs:SetText(text)
@@ -601,7 +601,7 @@ local function BuildHubBar(parent)
   roi.hub = "ROI"
   local rbg = roi:CreateTexture(nil, "BACKGROUND")
   rbg:SetAllPoints(true)
-  rbg:SetColorTexture(0.2, 0.2, 0.35, 0.6)
+  MarketBrain.UI.Widgets.texColor(rbg, 0.2, 0.2, 0.35, 0.6)
   roi.bg = rbg
   local rfs = roi:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   rfs:SetPoint("CENTER")
@@ -623,7 +623,7 @@ function MarketBrain.UI.RefreshRoiChip()
   local roi = frame.HubBar.roiChip
   local v = MarketBrain.UI.State.minRoiOverride
   roi.text:SetText(v and (L.FILTER_HIGHROI .. ": " .. v .. "%+") or L.FILTER_HIGHROI)
-  if v then roi.bg:SetColorTexture(0.15, 0.35, 0.7, 0.9) else roi.bg:SetColorTexture(0.2, 0.2, 0.35, 0.6) end
+  if v then MarketBrain.UI.Widgets.texColor(roi.bg, 0.15, 0.35, 0.7, 0.9) else MarketBrain.UI.Widgets.texColor(roi.bg, 0.2, 0.2, 0.35, 0.6) end
 end
 
 --------------------------------------------------------------------------------
@@ -702,7 +702,7 @@ local function BuildMainFrameInner()
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
   local bd = frame:CreateTexture(nil, "BACKGROUND")
   bd:SetAllPoints(true)
-  bd:SetColorTexture(0.09, 0.09, 0.12, 0.95)
+  MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
   if BackdropTemplateMixin then
     frame.backdropInfo = { bgFile = nil, edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 16 }
     frame:ApplyBackdrop()
@@ -731,12 +731,12 @@ local function BuildMainFrameInner()
   local headerBg = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
   headerBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
   headerBg:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -46)
-  headerBg:SetColorTexture(0.16, 0.16, 0.22, 0.9)
+  MarketBrain.UI.Widgets.texColor(headerBg, 0.16, 0.16, 0.22, 0.9)
   local goldLine = frame:CreateTexture(nil, "ARTWORK")
   goldLine:SetHeight(1)
   goldLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -46)
   goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
-  goldLine:SetColorTexture(1, 0.82, 0, 0.5)
+  MarketBrain.UI.Widgets.texColor(goldLine, 1, 0.82, 0, 0.5)
 
   frame.TitleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
   frame.TitleText:SetPoint("TOPLEFT", 16, -12)
@@ -769,7 +769,7 @@ local function BuildMainFrameInner()
   frame.SettingsButton.gear = gear
   local gearHl = frame.SettingsButton:CreateTexture(nil, "OVERLAY")
   gearHl:SetAllPoints(true)
-  gearHl:SetColorTexture(1, 1, 1, 0.25)
+  MarketBrain.UI.Widgets.texColor(gearHl, 1, 1, 1, 0.25)
   gearHl:Hide()
   frame.SettingsButton:SetScript("OnEnter", function(self)
     gearHl:Show()
@@ -811,11 +811,11 @@ local function BuildMainFrameInner()
 
     local tabBg = btn:CreateTexture(nil, "BACKGROUND")
     tabBg:SetPoint("TOPLEFT", 2, -2) tabBg:SetPoint("BOTTOMRIGHT", -2, 2)
-    tabBg:SetColorTexture(0.14, 0.14, 0.2, 0.85)
+    MarketBrain.UI.Widgets.texColor(tabBg, 0.14, 0.14, 0.2, 0.85)
     btn.tabBg = tabBg
     local tabHl = btn:CreateTexture(nil, "HIGHLIGHT")
     tabHl:SetAllPoints(true)
-    tabHl:SetColorTexture(0.3, 0.5, 0.8, 0.25)
+    MarketBrain.UI.Widgets.texColor(tabHl, 0.3, 0.5, 0.8, 0.25)
 
     local icon = btn:CreateTexture(nil, "ARTWORK")
     icon:SetSize(18, 18)
@@ -837,7 +837,7 @@ local function BuildMainFrameInner()
     underline:SetHeight(2)
     underline:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 4, 0)
     underline:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -4, 0)
-    underline:SetColorTexture(1, 0.82, 0, 0.9)
+    MarketBrain.UI.Widgets.texColor(underline, 1, 0.82, 0, 0.9)
     underline:Hide()
     btn.underline = underline
 
@@ -1120,7 +1120,7 @@ function MarketBrain.UI.ToggleSettings()
     sf:SetFrameStrata("DIALOG")
     local bd = sf:CreateTexture(nil, "BACKGROUND")
     bd:SetAllPoints(true)
-    bd:SetColorTexture(0.08, 0.08, 0.1, 0.95)
+    MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
     if BackdropTemplateMixin then
       sf.backdropInfo = { edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 12 }
       sf:ApplyBackdrop()

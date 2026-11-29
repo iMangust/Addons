@@ -19,19 +19,41 @@ local SKIN_HOVER  = { r = 0.30, g = 0.30, b = 0.42 }
 local SKIN_PUSH   = { r = 0.12, g = 0.12, b = 0.16 }
 local SKIN_DIS    = { r = 0.12, g = 0.12, b = 0.14 }
 
+-- WoW Forever (vanilla core) does not have Texture:SetColorTexture (it was
+-- added in later cores). This helper uses SetColorTexture when available and
+-- falls back to the old SetVertexColor API otherwise, so hand-skinned widgets
+-- never crash with "attempt to call a nil value".
+function Widgets.texColor(tex, r, g, b, a)
+  if not tex then return end
+  if tex.SetColorTexture then
+    tex:SetColorTexture(r, g, b, a or 1)
+  else
+    tex:SetVertexColor(r, g, b, a or 1)
+  end
+end
+
+-- Safe font-object setter: retail-only fonts fall back to GameFontNormal.
+function Widgets.font(fs, primary, fallback)
+  if not fs then return end
+  if primary and _G[primary] then
+    fs:SetFontObject(primary)
+  elseif fallback and _G[fallback] then
+    fs:SetFontObject(fallback)
+  end
+end
+
 function Widgets.NewButton(parent, name)
   local b = CreateFrame("Button", name, parent)
   b:SetHeight(22)
-  b:SetMotionWhileDown(true)
 
   local bg = b:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(true)
-  bg:SetColorTexture(SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
+  Widgets.texColor(bg, SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
   b.bgTex = bg
 
   local hl = b:CreateTexture(nil, "HIGHLIGHT")
   hl:SetAllPoints(true)
-  hl:SetColorTexture(SKIN_HOVER.r, SKIN_HOVER.g, SKIN_HOVER.b, 0.9)
+  Widgets.texColor(hl, SKIN_HOVER.r, SKIN_HOVER.g, SKIN_HOVER.b, 0.9)
 
   local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   fs:SetPoint("CENTER", b, "CENTER", 0, 1)
@@ -52,7 +74,7 @@ function Widgets.NewButton(parent, name)
   -- No-op stubs for template-only methods callers might use
   for _, m in ipairs({ "SetNormalTexture", "SetPushedTexture", "SetDisabledTexture",
     "SetHighlightTexture", "SetDisabledTextColor", "SetMotionWithoutFocus",
-    "LockHighlight", "UnlockHighlight" }) do
+    "SetMotionWhileDown", "LockHighlight", "UnlockHighlight" }) do
     if type(b[m]) ~= "function" then b[m] = function() end end
   end
 
@@ -60,23 +82,23 @@ function Widgets.NewButton(parent, name)
   function b:Enable()
     if realEnable then realEnable(self) end
     self.enabled_ = true
-    self.bgTex:SetColorTexture(SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
+    Widgets.texColor(self.bgTex, SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
     self.textFS:SetTextColor(1, 1, 1)
   end
   function b:Disable()
     if realDisable then realDisable(self) end
     self.enabled_ = false
-    self.bgTex:SetColorTexture(SKIN_DIS.r, SKIN_DIS.g, SKIN_DIS.b, 1)
+    Widgets.texColor(self.bgTex, SKIN_DIS.r, SKIN_DIS.g, SKIN_DIS.b, 1)
     self.textFS:SetTextColor(0.5, 0.5, 0.5)
   end
   function b:Is_Enabled() return self.enabled_ ~= false end
 
   b:RegisterForClicks("LeftButtonUp")
   b:SetScript("OnMouseDown", function(self)
-    self.bgTex:SetColorTexture(SKIN_PUSH.r, SKIN_PUSH.g, SKIN_PUSH.b, 1)
+    Widgets.texColor(self.bgTex, SKIN_PUSH.r, SKIN_PUSH.g, SKIN_PUSH.b, 1)
   end)
   b:SetScript("OnMouseUp", function(self)
-    self.bgTex:SetColorTexture(SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
+    Widgets.texColor(self.bgTex, SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
   end)
   return b
 end
@@ -219,7 +241,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
 
   local bg = dd:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(true)
-  bg:SetColorTexture(0, 0, 0, 0.4)
+  Widgets.texColor(bg, 0, 0, 0, 0.4)
   dd.bg = bg
 
   local fs = dd:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -257,7 +279,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
     else mb:SetPoint("TOP", menu.buttons[i - 1], "BOTTOM", 0, 0) end
     mb.highlight = mb:CreateTexture(nil, "HIGHLIGHT")
     mb.highlight:SetAllPoints(true)
-    mb.highlight:SetColorTexture(0.3, 0.6, 1, 0.3)
+    Widgets.texColor(mb.highlight, 0.3, 0.6, 1, 0.3)
     local mfs = mb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mfs:SetPoint("LEFT", mb, "LEFT", 8, 0)
     mfs:SetText(opt.text)
@@ -305,12 +327,12 @@ function Widgets.SortHeader(parent, text, width, onClick)
   b.fontString = normal
   local hl = b:CreateTexture(nil, "BACKGROUND")
   hl:SetAllPoints(true)
-  hl:SetColorTexture(0.2, 0.3, 0.5, 0.35)
+  Widgets.texColor(hl, 0.2, 0.3, 0.5, 0.35)
   hl:Hide()
   b.hlTex = hl
   local enter = b:CreateTexture(nil, "HIGHLIGHT")
   enter:SetAllPoints(true)
-  enter:SetColorTexture(0.3, 0.6, 1, 0.2)
+  Widgets.texColor(enter, 0.3, 0.6, 1, 0.2)
   b:SetScript("OnClick", onClick)
   function b:SetActive(arrow)
     -- vanilla-safe SetShown alternative (SetShown is not on all Forever widgets)
