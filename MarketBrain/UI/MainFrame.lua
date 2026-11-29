@@ -461,6 +461,25 @@ end
 -- Command bar: every /mb command is duplicated as a button (single code path
 -- through MarketBrain.Init.RunCommand — UI and chat never diverge).
 --------------------------------------------------------------------------------
+-- Vanilla-safe EditBox: InputBoxTemplate is normally present on Forever, but if
+-- it (or the template machinery) fails, CreateFrame returns nil -> crash.
+local function NewEditBox(parent, name)
+  local e = CreateFrame("EditBox", name, parent, "InputBoxTemplate") or CreateFrame("EditBox", name, parent)
+  if not e then return nil end
+  if type(e.SetBackdrop) == "function" and not e.bgTex then
+    -- only skin when template didn't provide visuals; harmless otherwise
+    pcall(function()
+      e:SetBackdrop({ bgFile = "Interface\\Buttons\\White8x8", edgeFile = "Interface\\Buttons\\White8x8", edgeSize = 1 })
+      e:SetBackdropColor(0, 0, 0, 0.6)
+      e:SetBackdropBorderColor(0.5, 0.5, 0.6, 1)
+    end)
+  end
+  for _, m in ipairs({ "SetHintTooltip", "SetAutoFocus", "SetTextInsets" }) do
+    if type(e[m]) ~= "function" then e[m] = function() end end
+  end
+  return e
+end
+
 local COMMAND_BUTTONS = {
   { cmd = "scan",   text = function() return L.BTN_SCAN end },
   { cmd = "buy",    text = function() return L.BTN_CMD_QUICK end },
@@ -492,7 +511,7 @@ local function BuildCommandBar(parent)
   bar.buttons = {}
   local prev
   for i, def in ipairs(COMMAND_BUTTONS) do
-    local b = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    local b = Widgets.NewButton(bar)
     b:SetText(def.text())
     b:SetSize(def.text() == "?" and 26 or 110, 24)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0)
@@ -614,7 +633,7 @@ local function BuildWatchEditor(parent)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(420, 26)
 
-  f.Edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+  f.Edit = NewEditBox(f, nil)
   f.Edit:SetSize(180, 22)
   f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0)
   f.Edit:SetAutoFocus(false)
@@ -631,7 +650,7 @@ local function BuildWatchEditor(parent)
     self:SetText("") hint:Show()
   end)
 
-  f.AddBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.AddBtn = Widgets.NewButton(f)
   f.AddBtn:SetText(L.BTN_ADDWATCH)
   f.AddBtn:SetSize(80, 22)
   f.AddBtn:SetPoint("LEFT", f.Edit, "RIGHT", 6, 0)
@@ -641,7 +660,7 @@ local function BuildWatchEditor(parent)
     else Util.Error(L.WATCH_NEED_NAME) end
   end)
 
-  f.AddTipBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.AddTipBtn = Widgets.NewButton(f)
   f.AddTipBtn:SetText(L.BTN_ADDWATCH_TIP)
   f.AddTipBtn:SetSize(120, 22)
   f.AddTipBtn:SetPoint("LEFT", f.AddBtn, "RIGHT", 6, 0)
@@ -657,7 +676,7 @@ local function BuildWatchEditor(parent)
     end
   end)
 
-  f.DelBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  f.DelBtn = Widgets.NewButton(f)
   f.DelBtn:SetText(L.BTN_DELWATCH)
   f.DelBtn:SetSize(80, 22)
   f.DelBtn:SetPoint("LEFT", f.AddTipBtn, "RIGHT", 6, 0)
@@ -766,7 +785,7 @@ local function BuildMainFrameInner()
   frame.CommandBar = BuildCommandBar(frame)
   frame.CommandBar:SetPoint("TOPLEFT", 16, -56)
 
-  frame.SearchBox = CreateFrame("EditBox", "MarketBrainSearchBox", frame, "InputBoxTemplate")
+  frame.SearchBox = NewEditBox(frame, "MarketBrainSearchBox")
   frame.SearchBox:SetSize(200, 22)
   frame.SearchBox:SetPoint("TOPRIGHT", -70, -58)
   frame.SearchBox:SetAutoFocus(false)
@@ -850,6 +869,26 @@ local function BuildMainFrameInner()
 
   -- Scroll area
   scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame, "UIPanelScrollFrameTemplate")
+  if not scroll then
+    scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame)
+    local sbar = CreateFrame("ScrollBar", "MarketBrainScrollSB", frame)
+    sbar:SetWidth(16)
+    sbar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
+    sbar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
+    pcall(function() sbar:SetScrollChild(scroll) end)
+    scroll.scrollbar = sbar
+    if type(scroll.SetVerticalScroll) ~= "function" then scroll.SetVerticalScroll = function() end end
+    if type(scroll.GetVerticalScroll) ~= "function" then scroll.GetVerticalScroll = function() return 0 end end
+    scroll:SetScript("OnMouseWheel", function(self, d)
+      local child = self:GetScrollChild()
+      if not child then return end
+      local max = math.max(0, child:GetHeight() - self:GetHeight())
+      local v = math.min(max, math.max(0, (self.vscroll or 0) - d * 40))
+      self.vscroll = v
+      self:SetVerticalScroll(v)
+      if sbar.SetValue then sbar:SetMinMaxValues(0, max); sbar:SetValue(v) end
+    end)
+  end
   scroll:SetPoint("TOPLEFT", 16, -158)
   scroll:SetPoint("BOTTOMRIGHT", -36, 46)
 
@@ -880,7 +919,7 @@ local function BuildMainFrameInner()
   frame.FooterNote:SetText(L.AUTOSELL_NOTE)
 
   -- Help button bottom-right
-  frame.HelpButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  frame.HelpButton = Widgets.NewButton(frame)
   frame.HelpButton:SetText(L.BTN_HELP)
   frame.HelpButton:SetSize(70, 22)
   frame.HelpButton:SetPoint("BOTTOMRIGHT", -36, 8)
@@ -1156,7 +1195,7 @@ function MarketBrain.UI.ToggleSettings()
     end
 
     -- Reset to defaults
-    local reset = CreateFrame("Button", nil, sf, "UIPanelButtonTemplate")
+    local reset = Widgets.NewButton(sf)
     reset:SetText(L.BTN_RESET)
     reset:SetSize(150, 22)
     reset:SetPoint("BOTTOM", sf, "BOTTOM", 0, 16)
