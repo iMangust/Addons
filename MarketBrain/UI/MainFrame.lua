@@ -198,7 +198,12 @@ local function rebuildFiltered()
   local res = resultsForTab(activeTab)
   filtered = {}
   if not res then return end
-  local query = (frame.SearchBox:GetText() or ""):lower()
+  -- frame.SearchBox may be nil if the EditBox creation failed on this client
+  local query = ""
+  if frame and frame.SearchBox then
+    local ok, t = pcall(function() return frame.SearchBox:GetText() end)
+    query = ((ok and t) or ""):lower()
+  end
   if query == L.SEARCH_HINT:lower() then query = "" end
   local hubFilter = MarketBrain.UI.State.hubFilter
 
@@ -532,13 +537,21 @@ end
 MarketBrain.UI.RunCommand = RunCmd
 
 local function BuildCommandBar(parent)
+  -- Defensive: if Widgets failed to load (nil table) bail out gracefully
+  -- instead of crashing the whole UI build with "attempt to call a nil value".
+  if type(Widgets) ~= "table" or type(Widgets.NewButton) ~= "function" then
+    if MarketBrain.Print then pcall(function() MarketBrain.Print("|cffff8888UI: Widgets not loaded — command bar skipped|r") end) end
+    return nil
+  end
   local bar = CreateFrame("Frame", nil, parent)
   bar:SetHeight(26)
   bar.buttons = {}
   local prev
   for i, def in ipairs(COMMAND_BUTTONS) do
-    local b = Widgets.NewButton(bar)
-    b:SetText(def.text())
+    local okBtn, b = pcall(Widgets.NewButton, bar)
+    if not okBtn or not b then break end
+    local okText = pcall(function() b:SetText(def.text()) end)
+    if not okText then break end
     MB_SetSize(b, def.text() == "?" and 26 or 110, 24)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0)
     else b:SetPoint("LEFT", bar, "LEFT", 0, 0) end
@@ -816,21 +829,29 @@ local function BuildMainFrameInner()
 end)
   frame.SettingsButton:SetScript("OnClick", MarketBrain.UI.ToggleSettings)
 
-  -- Command bar (duplicates all slash commands)
+  -- Command bar (duplicates all slash commands); may be nil if Widgets
+  -- failed to load — guard so the rest of the window still builds.
   frame.CommandBar = BuildCommandBar(frame)
-  frame.CommandBar:SetPoint("TOPLEFT", 16, -56)
+  if frame.CommandBar then
+    pcall(function() frame.CommandBar:SetPoint("TOPLEFT", 16, -56) end)
+  end
 
   frame.SearchBox = NewEditBox(frame, "MarketBrainSearchBox")
-  MB_SetSize(frame.SearchBox, 200, 22)
-  frame.SearchBox:SetPoint("TOPRIGHT", -70, -58)
-  frame.SearchBox:SetAutoFocus(false)
-  frame.SearchBox:SetText(L.SEARCH_HINT)
-  frame.SearchBox:SetFontObject(GameFontDisableSmall)
-  frame.SearchBox:SetScript("OnFocusReceived", function(self)
-    if self:GetText() == L.SEARCH_HINT then self:SetText("") self:SetFontObject(GameFontHighlightSmall) end
-  end)
-  frame.SearchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  frame.SearchBox:SetScript("OnTextChanged", function(self) RenderRows() end)
+  if frame.SearchBox then
+    MB_SetSize(frame.SearchBox, 200, 22)
+    pcall(function() frame.SearchBox:SetPoint("TOPRIGHT", -70, -58) end)
+    pcall(function() frame.SearchBox:SetAutoFocus(false) end)
+    pcall(function() frame.SearchBox:SetText(L.SEARCH_HINT) end)
+    pcall(function() frame.SearchBox:SetFontObject(GameFontDisableSmall) end)
+    frame.SearchBox:SetScript("OnFocusReceived", function(self)
+      local cur = nil; pcall(function() cur = self:GetText() end)
+      if cur == L.SEARCH_HINT then
+        pcall(function() self:SetText("") self:SetFontObject(GameFontHighlightSmall) end)
+      end
+    end)
+    frame.SearchBox:SetScript("OnEscapePressed", function(self) pcall(function() self:ClearFocus() end) end)
+    frame.SearchBox:SetScript("OnTextChanged", function() RenderRows() end)
+  end
 
   -- Tabs (icon buttons with counts)
   frame.TabContainer = CreateFrame("Frame", nil, frame)
