@@ -328,16 +328,20 @@ end
 -- (hubLabel is defined once above, near knownHubs)
 
 local function RenderRows()
+  -- Guard: during staged (pcall) construction some widgets may be missing on
+  -- WoW Forever. Never crash the whole UI because of a half-built frame.
+  if not scrollChild or type(scrollChild.SetHeight) ~= "function" then return end
   rebuildFiltered()
   local tabDef
   for _, t in ipairs(TABS) do if t.key == activeTab then tabDef = t end end
   if not tabDef then return end
 
-  scrollChild:SetHeight(math.max(#filtered, 1) * ROW_HEIGHT + 4)
+  pcall(function() scrollChild:SetHeight(math.max(#filtered, 1) * ROW_HEIGHT + 4) end)
 
   for i = 1, VISIBLE_ROWS do
     local row = rowsPool[i]
     local deal = filtered[i]
+    if not row or type(row.Show) ~= "function" then break end -- rows not built yet (staged construction)
     if deal then
       row:Show()
       row.deal = deal
@@ -384,10 +388,12 @@ local function RenderRows()
   end
 
   if #filtered == 0 then
-    frame.EmptyText:SetText(MarketBrain.Scanner and next(MarketBrain.Scanner.Items) and L.NO_MATCHES or L.NO_DATA)
-    frame.EmptyText:Show()
+    if frame and frame.EmptyText and type(frame.EmptyText.SetText) == "function" then
+      frame.EmptyText:SetText(MarketBrain.Scanner and next(MarketBrain.Scanner.Items) and L.NO_MATCHES or L.NO_DATA)
+      frame.EmptyText:Show()
+    end
   else
-    frame.EmptyText:Hide()
+    if frame and frame.EmptyText and type(frame.EmptyText.Hide) == "function" then frame.EmptyText:Hide() end
   end
 
   -- Money summary strip: how much gold is actually on the table right now
@@ -740,12 +746,26 @@ end
 --------------------------------------------------------------------------------
 -- Build the UI
 --------------------------------------------------------------------------------
+
+-- Safe texture creator: returns nil instead of raising when the parent object
+-- lacks CreateTexture (strict vanilla cores / partially built frames).
+-- NOTE: must be defined BEFORE any use — previously it was declared in the
+-- middle of the build function, so earlier calls resolved to a nil global and
+-- crashed staged construction (empty window + error banner).
+local function MB_SAFE_TEX(parent, name, layer)
+  if not parent or type(parent.CreateTexture) ~= "function" then return nil end
+  local ok, tex = pcall(function() return parent:CreateTexture(name, layer) end)
+  return ok and tex or nil
+end
+
 local function BuildMainFrameInner()
 
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
   local bd = MB_SAFE_TEX(frame, nil, "BACKGROUND")
-  MB_texAllPoints(bd)
-  MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
+  if bd then
+    MB_texAllPoints(bd)
+    MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
+  end
   if BackdropTemplateMixin and type(frame.ApplyBackdrop) == "function" then
     frame.backdropInfo = { bgFile = nil, edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 16 }
     pcall(function() frame:ApplyBackdrop() end)
@@ -771,23 +791,20 @@ local function BuildMainFrameInner()
   if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "MarketBrainMainFrame") end
 
   
--- Safe texture creator: returns nil instead of raising when the parent object
--- lacks CreateTexture (strict vanilla cores / partially built frames).
-local function MB_SAFE_TEX(parent, layer, sublevel)
-  if not parent or type(parent.CreateTexture) ~= "function" then return nil end
-  local ok, tex = pcall(function() return parent:CreateTexture(nil, layer, nil, sublevel) end)
-  return ok and tex or nil
-end
--- Header band
-  local headerBg = MB_SAFE_TEX(frame, nil, "BACKGROUND", nil, 1)
-  headerBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-  headerBg:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -46)
-  MarketBrain.UI.Widgets.texColor(headerBg, 0.16, 0.16, 0.22, 0.9)
+  -- Header band
+  local headerBg = MB_SAFE_TEX(frame, nil, "BACKGROUND")
+  if headerBg then
+    headerBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    headerBg:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -46)
+    MarketBrain.UI.Widgets.texColor(headerBg, 0.16, 0.16, 0.22, 0.9)
+  end
   local goldLine = MB_SAFE_TEX(frame, nil, "ARTWORK")
-  goldLine:SetHeight(1)
-  goldLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -46)
-  goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
-  MarketBrain.UI.Widgets.texColor(goldLine, 1, 0.82, 0, 0.5)
+  if goldLine then
+    goldLine:SetHeight(1)
+    goldLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -46)
+    goldLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -46)
+    MarketBrain.UI.Widgets.texColor(goldLine, 1, 0.82, 0, 0.5)
+  end
 
   frame.TitleText = frame:CreateFontString(nil, "OVERLAY", Widgets.Font("GameFontNormalHuge"))
   frame.TitleText:SetPoint("TOPLEFT", 16, -12)
@@ -1208,8 +1225,10 @@ function MarketBrain.UI.ToggleSettings()
     Widgets.SetScript(sf, "OnDragStop", function(self) if self.StopMovingOrSizing then pcall(function() self:StopMovingOrSizing() end) end end)
     pcall(function() sf:SetFrameStrata("DIALOG") end)
     local bd = MB_SAFE_TEX(sf, nil, "BACKGROUND")
-    MB_texAllPoints(bd)
-    MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
+    if bd then
+      MB_texAllPoints(bd)
+      MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
+    end
     if BackdropTemplateMixin and type(sf.ApplyBackdrop) == "function" then
       sf.backdropInfo = { edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 12 }
       pcall(function() sf:ApplyBackdrop() end)
