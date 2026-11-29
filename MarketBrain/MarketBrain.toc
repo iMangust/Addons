@@ -8,7 +8,7 @@
 ## SavedVariables: MARKETBRAIN_DB
 ## OptionalDeps: Auctionator
 ## Dependencies: Auctionator
-## IconTexture: Interface\AddOns\MarketBrain\Assets\Icon
+# No custom icon texture shipped (folder absent) -> LibDBIcon draws a plain MB button
 ## X-Category: Auction/Economy
 ## X-Credits: Built on top of the Auctionator API
 

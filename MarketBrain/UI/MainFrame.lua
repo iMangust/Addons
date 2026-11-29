@@ -488,13 +488,13 @@ end
 local function NewEditBox(parent, name)
   local e = CreateFrame("EditBox", name, parent, "InputBoxTemplate") or CreateFrame("EditBox", name, parent)
   if not e then return nil end
-  if type(e.SetBackdrop) == "function" and not e.bgTex then
-    -- only skin when template didn't provide visuals; harmless otherwise
-    pcall(function()
-      e:SetBackdrop({ bgFile = "Interface\\Buttons\\White8x8", edgeFile = "Interface\\Buttons\\White8x8", edgeSize = 1 })
-      e:SetBackdropColor(0, 0, 0, 0.6)
-      e:SetBackdropBorderColor(0.5, 0.5, 0.6, 1)
-    end)
+  -- Skin only when the template didn't provide visuals. SetBackdrop may be
+  -- absent on a template-less EditBox in the vanilla core -> safe helper.
+  if not e.bgTex and type(e.SetBackdrop) == "function" then
+    if MarketBrain.UI.Widgets.SetBackdrop(e, { bgFile = "Interface\\Buttons\\White8x8", edgeFile = "Interface\\Buttons\\White8x8", edgeSize = 1 }) then
+      MarketBrain.UI.Widgets.SetBackdropColor(e, 0, 0, 0, 0.6)
+      MarketBrain.UI.Widgets.SetBackdropBorderColor(e, 0.5, 0.5, 0.6, 1)
+    end
   end
   for _, m in ipairs({ "SetHintTooltip", "SetAutoFocus", "SetTextInsets" }) do
     if type(e[m]) ~= "function" then e[m] = function() end end
@@ -725,9 +725,9 @@ local function BuildMainFrameInner()
   local bd = frame:CreateTexture(nil, "BACKGROUND")
   MB_texAllPoints(bd)
   MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
-  if BackdropTemplateMixin then
+  if BackdropTemplateMixin and type(frame.ApplyBackdrop) == "function" then
     frame.backdropInfo = { bgFile = nil, edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 16 }
-    frame:ApplyBackdrop()
+    pcall(function() frame:ApplyBackdrop() end)
   end
   MB_SetSize(frame, 900, 640)
   frame:SetPoint("CENTER")
@@ -1167,9 +1167,9 @@ function MarketBrain.UI.ToggleSettings()
     local bd = sf:CreateTexture(nil, "BACKGROUND")
     MB_texAllPoints(bd)
     MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
-    if BackdropTemplateMixin then
+    if BackdropTemplateMixin and type(sf.ApplyBackdrop) == "function" then
       sf.backdropInfo = { edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 12 }
-      sf:ApplyBackdrop()
+      pcall(function() sf:ApplyBackdrop() end)
     end
     tinsert(UISpecialFrames, "MarketBrainSettingsFrame")
     if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end

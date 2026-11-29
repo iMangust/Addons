@@ -81,6 +81,42 @@ function Widgets.texAllPoints(tex)
   end
 end
 
+--------------------------------------------------------------------------------
+-- Backdrop API compat (THE classic Forever crash): on WoW 1.x the backdrop
+-- methods only exist when a template (e.g. "BackdropTemplate") was passed to
+-- CreateFrame; without a template SetBackdrop/SetBackdropColor/BorderColor are
+-- nil and calling them raises "attempt to call a nil value". These helpers
+-- check method existence first, so they can NEVER crash.
+--------------------------------------------------------------------------------
+function Widgets.SetBackdrop(obj, info)
+  if not obj or type(obj.SetBackdrop) ~= "function" then return false end
+  return pcall(function() obj:SetBackdrop(info) end)
+end
+
+function Widgets.SetBackdropColor(obj, r, g, b, a)
+  if not obj or type(obj.SetBackdropColor) ~= "function" then return false end
+  return pcall(function() obj:SetBackdropColor(r, g, b, a) end)
+end
+
+function Widgets.SetBackdropBorderColor(obj, r, g, b, a)
+  if not obj or type(obj.SetBackdropBorderColor) ~= "function" then return false end
+  return pcall(function() obj:SetBackdropBorderColor(r, g, b, a) end)
+end
+
+-- Full skin helper: backdrop + colors in one safe call.
+function Widgets.Skin(obj, bgFile, edgeFile, edgeSize, bgColor, borderColor)
+  if not obj then return end
+  local ok = Widgets.SetBackdrop(obj, {
+    bgFile = bgFile or "Interface\\Buttons\\White8x8",
+    edgeFile = edgeFile or "Interface\\Buttons\\White8x8",
+    edgeSize = edgeSize or 1,
+  })
+  if ok then
+    if bgColor then Widgets.SetBackdropColor(obj, bgColor[1], bgColor[2], bgColor[3], bgColor[4] or 1) end
+    if borderColor then Widgets.SetBackdropBorderColor(obj, borderColor[1], borderColor[2], borderColor[3], borderColor[4] or 1) end
+  end
+end
+
 -- Safe checked state for CheckButtons (GetChecked is post-vanilla).
 function Widgets.GetChecked(cb)
   if type(cb.GetChecked) == "function" then return cb:GetChecked() and true or false end
@@ -118,11 +154,37 @@ function Widgets.NewButton(parent, name)
   fs:SetTextColor(1, 1, 1)
   b.textFS = fs
 
+  -- Border frame: SetBackdrop does NOT exist on template-less frames in the
+  -- Forever (vanilla) core -> use safe helper; if unavailable, draw a plain
+  -- 1px outline with textures instead (always visible).
   local border = CreateFrame("Frame", nil, b)
   border:SetPoint("TOPLEFT", -1, 1)
   border:SetPoint("BOTTOMRIGHT", 1, -1)
-  border:SetBackdrop({ edgeFile = "Interface\\Buttons\\White8x8", edgeSize = 1 })
-  border:SetBackdropBorderColor(0.45, 0.45, 0.55, 1)
+  -- NOTE: never call SetBackdrop on a template-less frame here — in the WoW
+  -- Forever (vanilla) core backdrop methods only exist on frames created with
+  -- a backdrop-capable template; calling them otherwise crashes. Plain
+  -- textures work everywhere, so we always draw the outline manually.
+  local bw = 1
+  local top = border:CreateTexture(nil, "BORDER")
+  top:SetPoint("TOPLEFT", border, "TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", border, "TOPRIGHT", 0, 0)
+  Widgets.SetSize(top, 0, bw)
+  Widgets.texColor(top, 0.45, 0.45, 0.55, 1)
+  local bot = border:CreateTexture(nil, "BORDER")
+  bot:SetPoint("BOTTOMLEFT", border, "BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", 0, 0)
+  Widgets.SetSize(bot, 0, bw)
+  Widgets.texColor(bot, 0.45, 0.45, 0.55, 1)
+  local left = border:CreateTexture(nil, "BORDER")
+  left:SetPoint("TOPLEFT", border, "TOPLEFT", 0, 0)
+  left:SetPoint("BOTTOMLEFT", border, "BOTTOMLEFT", 0, 0)
+  Widgets.SetSize(left, bw, 0)
+  Widgets.texColor(left, 0.45, 0.45, 0.55, 1)
+  local right = border:CreateTexture(nil, "BORDER")
+  right:SetPoint("TOPRIGHT", border, "TOPRIGHT", 0, 0)
+  right:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", 0, 0)
+  Widgets.SetSize(right, bw, 0)
+  Widgets.texColor(right, 0.45, 0.45, 0.55, 1)
 
   -- Text API compatible with templates
   b.SetText = function(self, t) self.textFS:SetText(t or "") end
@@ -251,10 +313,10 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
     lowText, highText = _G[name .. "Low"], _G[name .. "High"]
     s.textFS = _G[name .. "Text"]
   else
-    -- template missing: build track + thumb ourselves with vanilla textures
-    pcall(function() s:SetBackdrop({
+    -- template missing: build track + thumb ourselves. SetBackdrop may not
+    -- exist on a template-less Slider in the vanilla core -> safe helper only.
+    Widgets.SetBackdrop(s, {
       bgFile = "Interface\\Buttons\\SliderBackground", edgeFile = "Interface\\Buttons\\SliderBorder", edgeSize = 4 })
-    end)
     local thumb = s:CreateTexture(nil, "ARTWORK")
     Widgets.SetSize(thumb, 15, 15)
     thumb:SetPoint("CENTER")
@@ -336,7 +398,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
       edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
       edgeSize = 12,
     }
-    menu:ApplyBackdrop()
+    pcall(function() menu:ApplyBackdrop() end)
   end
   menu.buttons = {}
   for i, opt in ipairs(options) do
