@@ -94,7 +94,7 @@ end
 
 function Minimap.Toggle()
   if not frame then Minimap.Init() end
-  if frame then frame:SetShown(not frame:IsShown()) end
+  if frame then if frame:IsShown() then frame:Hide() else frame:Show() end end
 end
 
 return Minimap

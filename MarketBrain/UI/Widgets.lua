@@ -190,9 +190,11 @@ function Widgets.SortHeader(parent, text, width, onClick)
   enter:SetColorTexture(0.3, 0.6, 1, 0.2)
   b:SetScript("OnClick", onClick)
   function b:SetActive(arrow)
-    hl:SetShown(arrow ~= nil)
-    normal:SetText(text .. (arrow and (" " .. arrow) or ""))
+    -- vanilla-safe SetShown alternative (SetShown is not on all Forever widgets)
+    if arrow then hl:Show() else hl:Hide() end
+    normal:SetText(b.baseText .. (arrow and (" " .. arrow) or ""))
   end
+  b.baseText = text
   return b
 end
 

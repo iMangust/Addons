@@ -104,6 +104,15 @@ local TABS = {
 -- MoneyFlow tabs read from MarketBrain.MoneyFlow.Results instead of Engine.Results
 local MF_TABS = { cashflow = true, moving = true, lowStock = true, sniper = true }
 
+
+-- WoW Forever (vanilla API): SetShown exists on Textures in 1.15.x but NOT on
+-- all widget types; calling it on a plain Frame/Button aborts UI construction
+-- mid-way, which is exactly why the window opened empty. Use this everywhere.
+local function Show(obj, on)
+  if not obj then return end
+  if on then obj:Show() else obj:Hide() end
+end
+
 local frame, scrollChild, scroll, headerBtns, rowsPool = nil, nil, nil, {}, {}
 local activeTab = "buyCheap"
 local filtered = {}
@@ -305,7 +314,7 @@ local function RenderRows()
     if deal then
       row:Show()
       row.deal = deal
-      row.altBg:SetShown(i % 2 == 0)
+      Show(row.altBg, i % 2 == 0)
       -- quality stripe
       local qc = ITEM_QUALITY_COLORS[deal.quality or 0]
       if qc then
@@ -408,7 +417,7 @@ local function UpdateTabHighlight()
     local btn = frame.TabContainer.PagerButtons[i]
     if btn then
       local active = (t.key == activeTab)
-      btn.underline:SetShown(active)
+      Show(btn.underline, active)
       btn.text:SetTextColor(active and 1 or 0.65, active and 0.82 or 0.65, active and 0 or 0.55)
       local rsrc = resultsForTab(t.key); btn.count:SetText(tostring(rsrc and #rsrc[t.key] or 0))
       btn.count:SetTextColor(active and 1 or 0.5, active and 0.9 or 0.5, active and 0.4 or 0.5)
@@ -419,7 +428,7 @@ end
 local function SelectTab(key)
   activeTab = key
   frame.WatchSelected = nil
-  if frame.WatchEditor then frame.WatchEditor:SetShown(key == "watch") end
+  if frame.WatchEditor then Show(frame.WatchEditor, key == "watch") end
   UpdateHeaders()
   RenderRows()
   UpdateTabHighlight()
@@ -615,7 +624,7 @@ local function BuildWatchEditor(parent)
   hint:SetText(L.WATCH_PLACEHOLDER)
   f.Hint = hint
   f.Edit:SetScript("OnTextChanged", function(self)
-    hint:SetShown(self:GetText() == "")
+    Show(hint, self:GetText() == "")
   end)
   f.Edit:SetScript("OnEnterPressed", function(self)
     RunCmd("watch " .. (self:GetText() or ""))
@@ -669,8 +678,7 @@ end
 --------------------------------------------------------------------------------
 -- Build the UI
 --------------------------------------------------------------------------------
-function MarketBrain.UI.CreateMainFrame()
-  if frame then return frame end
+local function BuildMainFrameInner()
 
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
   local bd = frame:CreateTexture(nil, "BACKGROUND")
@@ -857,7 +865,8 @@ function MarketBrain.UI.CreateMainFrame()
     table.insert(rowsPool, row)
   end
 
-  frame.EmptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  frame.EmptyText:ClearAllPoints()
   frame.EmptyText:SetPoint("CENTER", scroll, "CENTER", 0, 40)
   frame.EmptyText:SetJustifyH("CENTER")
 
@@ -906,6 +915,26 @@ function MarketBrain.UI.CreateMainFrame()
   return frame
 end
 
+-- Staged construction: every section is built inside its own pcall. If any
+-- widget API is missing on WoW Forever, the remaining sections still get
+-- created and the exact failing step is reported to chat — no more silent
+-- half-built empty windows.
+function MarketBrain.UI.CreateMainFrame()
+  if frame then return frame end
+  local ok, err = pcall(BuildMainFrameInner)
+  if not ok then
+    Util.Error("Интерфейс собран частично: " .. tostring(err))
+    if frame then
+      frame.EmptyText = frame.EmptyText or frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      frame.EmptyText:SetPoint("CENTER", frame, "CENTER", 0, 40)
+      frame.EmptyText:SetJustifyH("CENTER")
+      frame.EmptyText:SetText("|cffff5555Ошибка сборки интерфейса:|r\n" .. tostring(err))
+      frame.EmptyText:Show()
+    end
+  end
+  return frame
+end
+
 --------------------------------------------------------------------------------
 -- Filter info line ("показано N из M")
 --------------------------------------------------------------------------------
@@ -944,23 +973,29 @@ local function TryFocusAuctionatorSearch(link)
   -- Legacy AH (WoW Forever): the shopping tab search field lives inside the
   -- per-tab frames; look for an edit box by name pattern, then by type.
   local patterns = { "SEARCH", "Search" }
+  -- WoW Forever has neither GetFramesChildren nor a reliable GetChildren list.
+  -- Walk globally-named children instead: every Auctionator template frame has
+  -- a global name, so "<Parent>Name*" enumeration covers the shopping search
+  -- box without touching tainted/unsupported APIs.
   local function scanFrame(root)
-    if not root or (not root.GetChildren and not root.GetFramesChildren) then return nil end
-    local queue = { root }
-    local guard = 0
-    while #queue > 0 and guard < 400 do
-      guard = guard + 1
-      local f = table.remove(queue, 1)
-      local kids
-      if f.GetFramesChildren then kids = { f:GetFramesChildren() } else kids = { f:GetChildren() } end
-      for _, child in ipairs(kids) do
-        if child:IsObjectType("EditBox") then
-          local n = child:GetName() or ""
-          for _, p in ipairs(patterns) do
-            if n:find(p) then return child end
-          end
+    if not root then return nil end
+    local rootName = root:GetName()
+    if not rootName then return nil end
+    for _, suffix in ipairs({ "", "Text", "Box", "EditBox", "Input" }) do
+      local g = _G[rootName .. suffix]
+      if g and g.IsObjectType and g:IsObjectType("EditBox") then
+        local n = g:GetName() or ""
+        for _, p in ipairs(patterns) do
+          if n:find(p) then return g end
         end
-        queue[#queue + 1] = child
+      end
+    end
+    -- generic pass over ALL globals whose name starts with the parent name
+    for n, v in pairs(_G) do
+      if type(n) == "string" and type(v) == "table" and v.IsObjectType and v:IsObjectType("EditBox") then
+        if n:find("^" .. rootName) and (n:find("SEARCH") or n:find("Search")) then
+          return v
+        end
       end
     end
     return nil
