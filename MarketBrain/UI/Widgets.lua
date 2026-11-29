@@ -4,6 +4,10 @@ MarketBrain = MarketBrain or {}
 MarketBrain.UI = MarketBrain.UI or {}
 local Widgets = MarketBrain.UI.Widgets or {}
 MarketBrain.UI.Widgets = Widgets
+-- Alias: several modules (Tooltips, Minimap, AutoBuy) reference the global
+-- table directly. Without this alias `MarketBrain.Widgets` was nil and every
+-- call like `W.TTSetOwner(...)` crashed with "attempt to call a nil value".
+MarketBrain.Widgets = Widgets
 
 local Util = MarketBrain.Util
 
@@ -404,8 +408,12 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
       if type(s[m]) ~= "function" then s[m] = function() end end
     end
   end
-  lowText:SetText(fmtFn and fmtFn(minV) or tostring(minV))
-  highText:SetText(fmtFn and fmtFn(maxV) or tostring(maxV))
+  if lowText then pcall(function() lowText:SetText(fmtFn and fmtFn(minV) or tostring(minV)) end) end
+  if highText then pcall(function() highText:SetText(fmtFn and fmtFn(maxV) or tostring(maxV)) end) end
+  if not s.textFS then
+    s.textFS = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.textFS:SetPoint("BOTTOM", s, "TOP", 0, 3)
+  end
   s:SetMinMaxValues(minV, maxV)
   pcall(function() s:SetValueStep(step) end)
   pcall(function() s:SetObeyStepOnDrag(true) end)
