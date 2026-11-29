@@ -13,6 +13,28 @@
 --   queries that exact item, finds the cheapest fresh lot below our limit
 --   price, fills the buyout button and beeps. Player clicks BUY. Press the
 --   hotkey again for the next deal.
+-- WoW Forever compat shims (auto-injected): SetSize/SetColorTexture/
+-- SetAllPoints(true) are not guaranteed on the vanilla-16001 core.
+local function MB_SetSize(o, w, h)
+  if not o then return end
+  if type(o.SetSize) == "function" then pcall(function() o:SetSize(w, h) end); return end
+  if w and type(o.SetWidth) == "function" then pcall(function() o:SetWidth(w) end) end
+  if h and type(o.SetHeight) == "function" then pcall(function() o:SetHeight(h) end) end
+end
+local function MB_texAllPoints(t)
+  if not t then return end
+  if not pcall(function() t:SetAllPoints(true) end) then
+    pcall(function() t:SetAllPoints() end)
+  end
+end
+local function MB_texColor(t, r, g, b, a)
+  if not t then return end
+  a = a or 1
+  if type(t.SetColorTexture) == "function" then pcall(function() t:SetColorTexture(r, g, b, a) end)
+  elseif type(t.SetVertexColor) == "function" then pcall(function() t:SetVertexColor(r, g, b, a) end) end
+end
+
+
 MarketBrain = MarketBrain or {}
 MarketBrain.AutoBuy = {}
 local AutoBuy = MarketBrain.AutoBuy
@@ -261,7 +283,7 @@ end
 function AutoBuy.Init()
   if AutoBuy.Frame then return end
   local f = CreateFrame("Button", "MarketBrainAutoBuyButton", UIParent)
-  f:SetSize(1, 1); f:ClearAllPoints(); f:SetPoint("CENTER")
+  MB_SetSize(f, 1, 1); f:ClearAllPoints(); f:SetPoint("CENTER")
   f:SetMotionScriptsWhileDisabled(true)
   f:RegisterForClicks("AnyUp")
   f:SetScript("OnClick", function() AutoBuy.ArmNext() end)

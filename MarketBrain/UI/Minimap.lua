@@ -1,5 +1,27 @@
 -- MarketBrain minimap button (LibMapCoord is embedded by Auctionator; we ship
 -- our own tiny fallback using LibStub + a click-to-toggle button).
+-- WoW Forever compat shims (auto-injected): SetSize/SetColorTexture/
+-- SetAllPoints(true) are not guaranteed on the vanilla-16001 core.
+local function MB_SetSize(o, w, h)
+  if not o then return end
+  if type(o.SetSize) == "function" then pcall(function() o:SetSize(w, h) end); return end
+  if w and type(o.SetWidth) == "function" then pcall(function() o:SetWidth(w) end) end
+  if h and type(o.SetHeight) == "function" then pcall(function() o:SetHeight(h) end) end
+end
+local function MB_texAllPoints(t)
+  if not t then return end
+  if not pcall(function() t:SetAllPoints(true) end) then
+    pcall(function() t:SetAllPoints() end)
+  end
+end
+local function MB_texColor(t, r, g, b, a)
+  if not t then return end
+  a = a or 1
+  if type(t.SetColorTexture) == "function" then pcall(function() t:SetColorTexture(r, g, b, a) end)
+  elseif type(t.SetVertexColor) == "function" then pcall(function() t:SetVertexColor(r, g, b, a) end) end
+end
+
+
 MarketBrain = MarketBrain or {}
 MarketBrain.Minimap = {}
 local Minimap = MarketBrain.Minimap
@@ -19,13 +41,13 @@ function Minimap.Init()
   -- it throws "Couldn't find inherited node". Create a plain frame instead.
   local btn = CreateFrame("Button", "MarketBrainMinimapButton", _G.Minimap or UIParent)
   if not btn then return end
-  btn:SetSize(32, 32)
+  MB_SetSize(btn, 32, 32)
 
   -- Visible textured background so the button is unmistakable even without an
   -- icon asset (WoW Forever may lack Interface/Compartment/LargeIcon-Auctionator).
   local bg = btn:CreateTexture(nil, "BACKGROUND")
   bg:SetPoint("CENTER", btn, "CENTER")
-  bg:SetSize(36, 36)
+  MB_SetSize(bg, 36, 36)
   bg:SetTexture("Interface/Buttons/Ui-SmallPet-Battleground")
   bg:SetVertexColor(0.2, 0.8, 1)
 
@@ -47,7 +69,7 @@ function Minimap.Init()
 
   local highlight = btn:CreateTexture(nil, "OVERLAY")
   highlight:SetPoint("CENTER", btn, "CENTER")
-  highlight:SetSize(48, 48)
+  MB_SetSize(highlight, 48, 48)
   highlight:SetTexture("Interface/MINIMAP/UI-Minimap-ZoomButton-Highlight")
   highlight:SetBlendMode("ADD")
   highlight:Hide()

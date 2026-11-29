@@ -1,4 +1,26 @@
 -- MarketBrain main window: tabs, virtualized deal tables, settings dialog, slash commands.
+-- WoW Forever compat shims (auto-injected): SetSize/SetColorTexture/
+-- SetAllPoints(true) are not guaranteed on the vanilla-16001 core.
+local function MB_SetSize(o, w, h)
+  if not o then return end
+  if type(o.SetSize) == "function" then pcall(function() o:SetSize(w, h) end); return end
+  if w and type(o.SetWidth) == "function" then pcall(function() o:SetWidth(w) end) end
+  if h and type(o.SetHeight) == "function" then pcall(function() o:SetHeight(h) end) end
+end
+local function MB_texAllPoints(t)
+  if not t then return end
+  if not pcall(function() t:SetAllPoints(true) end) then
+    pcall(function() t:SetAllPoints() end)
+  end
+end
+local function MB_texColor(t, r, g, b, a)
+  if not t then return end
+  a = a or 1
+  if type(t.SetColorTexture) == "function" then pcall(function() t:SetColorTexture(r, g, b, a) end)
+  elseif type(t.SetVertexColor) == "function" then pcall(function() t:SetVertexColor(r, g, b, a) end) end
+end
+
+
 MarketBrain = MarketBrain or {}
 MarketBrain.UI = MarketBrain.UI or {}
 MarketBrain.MainFrame = nil
@@ -27,14 +49,14 @@ local function MakeRow(parent, index)
 
   if not row.bg then
     row.bg = row:CreateTexture(nil, "BACKGROUND")
-    row.bg:SetAllPoints(true)
+    MB_texAllPoints(row.bg)
     MarketBrain.UI.Widgets.texColor(row.bg, 0, 0, 0, 0.35)
     local alt = row:CreateTexture(nil, "BACKGROUND", nil, 1)
-    alt:SetAllPoints(true)
+    MB_texAllPoints(alt)
     MarketBrain.UI.Widgets.texColor(alt, 0.18, 0.18, 0.24, 0.45)
     row.altBg = alt
     local hl = row:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints(true)
+    MB_texAllPoints(hl)
     MarketBrain.UI.Widgets.texColor(hl, 0.3, 0.6, 1, 0.25)
     -- colored quality stripe on the left edge
     local stripe = row:CreateTexture(nil, "OVERLAY")
@@ -54,7 +76,7 @@ local function MakeRow(parent, index)
       table.insert(row.cells, fs)
     end
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(20, 20)
+    MB_SetSize(row.icon, 20, 20)
     row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
     row.icon:Hide()
 
@@ -449,7 +471,7 @@ function MarketBrain.UI.SelectWatch(deal, row)
   selectedRowFrame = row
   if not row.selTex then
     row.selTex = row:CreateTexture(nil, "OVERLAY")
-    row.selTex:SetAllPoints(true)
+    MB_texAllPoints(row.selTex)
     MarketBrain.UI.Widgets.texColor(row.selTex, 0.2, 0.45, 0.9, 0.35)
     local border = row.selTex
     border:SetDrawLayer("OVERLAY", 1)
@@ -513,7 +535,7 @@ local function BuildCommandBar(parent)
   for i, def in ipairs(COMMAND_BUTTONS) do
     local b = Widgets.NewButton(bar)
     b:SetText(def.text())
-    b:SetSize(def.text() == "?" and 26 or 110, 24)
+    MB_SetSize(b, def.text() == "?" and 26 or 110, 24)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0)
     else b:SetPoint("LEFT", bar, "LEFT", 0, 0) end
     b:SetScript("OnClick", function() RunCmd(def.cmd) end)
@@ -552,11 +574,11 @@ local function AddChip(bar, prev, hubKey, text)
   if prev then chip:SetPoint("LEFT", prev, "RIGHT", 6, 0)
   else chip:SetPoint("LEFT", bar, "LEFT", 0, 0) end
   local bg = chip:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints(true)
+  MB_texAllPoints(bg)
   MarketBrain.UI.Widgets.texColor(bg, 0, 0.2, 0.35, 0.6)
   chip.bg = bg
   local bd = chip:CreateTexture(nil, "BORDER")
-  bd:SetAllPoints(true)
+  MB_texAllPoints(bd)
   MarketBrain.UI.Widgets.texColor(bd, 0.4, 0.6, 0.8, 0.5)
   local fs = chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   fs:SetPoint("CENTER")
@@ -596,11 +618,11 @@ local function BuildHubBar(parent)
 
   -- ROI quick chip
   local roi = CreateFrame("Button", nil, bar)
-  roi:SetSize(110, 20)
+  MB_SetSize(roi, 110, 20)
   roi:SetPoint("LEFT", prev, "RIGHT", 12, 0)
   roi.hub = "ROI"
   local rbg = roi:CreateTexture(nil, "BACKGROUND")
-  rbg:SetAllPoints(true)
+  MB_texAllPoints(rbg)
   MarketBrain.UI.Widgets.texColor(rbg, 0.2, 0.2, 0.35, 0.6)
   roi.bg = rbg
   local rfs = roi:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -631,10 +653,10 @@ end
 --------------------------------------------------------------------------------
 local function BuildWatchEditor(parent)
   local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(420, 26)
+  MB_SetSize(f, 420, 26)
 
   f.Edit = NewEditBox(f, nil)
-  f.Edit:SetSize(180, 22)
+  MB_SetSize(f.Edit, 180, 22)
   f.Edit:SetPoint("LEFT", f, "LEFT", 0, 0)
   f.Edit:SetAutoFocus(false)
   f.Edit:SetHintTooltip(0)
@@ -652,7 +674,7 @@ local function BuildWatchEditor(parent)
 
   f.AddBtn = Widgets.NewButton(f)
   f.AddBtn:SetText(L.BTN_ADDWATCH)
-  f.AddBtn:SetSize(80, 22)
+  MB_SetSize(f.AddBtn, 80, 22)
   f.AddBtn:SetPoint("LEFT", f.Edit, "RIGHT", 6, 0)
   f.AddBtn:SetScript("OnClick", function()
     local t = f.Edit:GetText()
@@ -662,7 +684,7 @@ local function BuildWatchEditor(parent)
 
   f.AddTipBtn = Widgets.NewButton(f)
   f.AddTipBtn:SetText(L.BTN_ADDWATCH_TIP)
-  f.AddTipBtn:SetSize(120, 22)
+  MB_SetSize(f.AddTipBtn, 120, 22)
   f.AddTipBtn:SetPoint("LEFT", f.AddBtn, "RIGHT", 6, 0)
   f.AddTipBtn:SetScript("OnClick", function()
     local id = MarketBrain.Tooltips and MarketBrain.Tooltips.LastHoveredItemID
@@ -678,7 +700,7 @@ local function BuildWatchEditor(parent)
 
   f.DelBtn = Widgets.NewButton(f)
   f.DelBtn:SetText(L.BTN_DELWATCH)
-  f.DelBtn:SetSize(80, 22)
+  MB_SetSize(f.DelBtn, 80, 22)
   f.DelBtn:SetPoint("LEFT", f.AddTipBtn, "RIGHT", 6, 0)
   f.DelBtn:SetScript("OnClick", function() RunCmd("unwatch ") end) -- handled below with selection
   f.DelBtn:SetScript("OnClick", function()
@@ -701,13 +723,13 @@ local function BuildMainFrameInner()
 
   frame = CreateFrame("Frame", "MarketBrainMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
   local bd = frame:CreateTexture(nil, "BACKGROUND")
-  bd:SetAllPoints(true)
+  MB_texAllPoints(bd)
   MarketBrain.UI.Widgets.texColor(bd, 0.09, 0.09, 0.12, 0.95)
   if BackdropTemplateMixin then
     frame.backdropInfo = { bgFile = nil, edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 16 }
     frame:ApplyBackdrop()
   end
-  frame:SetSize(900, 640)
+  MB_SetSize(frame, 900, 640)
   frame:SetPoint("CENTER")
   frame:SetMovable(true)
   frame:EnableMouse(true)
@@ -754,21 +776,21 @@ local function BuildMainFrameInner()
   if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end
   local closeTpl = _G["UIPanelCloseButtonDefaultAnchors"] and "UIPanelCloseButtonDefaultAnchors" or "UIPanelCloseButton"
   frame.CloseButton = CreateFrame("Button", nil, frame, closeTpl)
-  frame.CloseButton:SetSize(24, 24)
+  MB_SetSize(frame.CloseButton, 24, 24)
   frame.CloseButton:SetPoint("TOPRIGHT", -6, -6)
   frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
 
   -- Settings gear button (top-right, next to close)
   frame.SettingsButton = CreateFrame("Button", nil, frame)
-  frame.SettingsButton:SetSize(24, 24)
+  MB_SetSize(frame.SettingsButton, 24, 24)
   frame.SettingsButton:SetPoint("TOPRIGHT", -40, -12)
   local gear = frame.SettingsButton:CreateTexture(nil, "ARTWORK")
-  gear:SetAllPoints(true)
+  MB_texAllPoints(gear)
   gear:SetTexture("Interface\\Icons\\Spell_Nature_Astralrecalibration")
   gear:SetTexCoord(0.1, 0.9, 0.1, 0.9)
   frame.SettingsButton.gear = gear
   local gearHl = frame.SettingsButton:CreateTexture(nil, "OVERLAY")
-  gearHl:SetAllPoints(true)
+  MB_texAllPoints(gearHl)
   MarketBrain.UI.Widgets.texColor(gearHl, 1, 1, 1, 0.25)
   gearHl:Hide()
   frame.SettingsButton:SetScript("OnEnter", function(self)
@@ -786,7 +808,7 @@ local function BuildMainFrameInner()
   frame.CommandBar:SetPoint("TOPLEFT", 16, -56)
 
   frame.SearchBox = NewEditBox(frame, "MarketBrainSearchBox")
-  frame.SearchBox:SetSize(200, 22)
+  MB_SetSize(frame.SearchBox, 200, 22)
   frame.SearchBox:SetPoint("TOPRIGHT", -70, -58)
   frame.SearchBox:SetAutoFocus(false)
   frame.SearchBox:SetText(L.SEARCH_HINT)
@@ -805,7 +827,7 @@ local function BuildMainFrameInner()
   frame.TabContainer.PagerButtons = {}
   for i, t in ipairs(TABS) do
     local btn = CreateFrame("Button", nil, frame.TabContainer)
-    btn:SetSize(150, 32)
+    MB_SetSize(btn, 150, 32)
     if prevBtn then btn:SetPoint("LEFT", prevBtn, "RIGHT", 4, 0)
     else btn:SetPoint("LEFT", frame.TabContainer, "LEFT", 0, 0) end
 
@@ -814,11 +836,11 @@ local function BuildMainFrameInner()
     MarketBrain.UI.Widgets.texColor(tabBg, 0.14, 0.14, 0.2, 0.85)
     btn.tabBg = tabBg
     local tabHl = btn:CreateTexture(nil, "HIGHLIGHT")
-    tabHl:SetAllPoints(true)
+    MB_texAllPoints(tabHl)
     MarketBrain.UI.Widgets.texColor(tabHl, 0.3, 0.5, 0.8, 0.25)
 
     local icon = btn:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(18, 18)
+    MB_SetSize(icon, 18, 18)
     icon:SetPoint("LEFT", btn, "LEFT", 6, 0)
     icon:SetTexture("Interface\\Icons\\" .. t.icon)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -867,18 +889,40 @@ local function BuildMainFrameInner()
     table.insert(headerBtns, h)
   end
 
-  -- Scroll area
-  scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame, "UIPanelScrollFrameTemplate")
+  -- Scroll area. UIPanelScrollFrameTemplate may not exist on WoW Forever;
+  -- CreateFrame with a missing template returns nil, so ALWAYS verify and
+  -- fall back to a plain ScrollFrame + hand-built scrollbar.
+  scroll = nil
+  pcall(function()
+    scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame, "UIPanelScrollFrameTemplate")
+  end)
   if not scroll then
     scroll = CreateFrame("ScrollFrame", "MarketBrainScroll", frame)
+  end
+  if type(scroll.SetScrollChild) ~= "function" then
+    scroll.SetScrollChild = function(self, child) self.scrollChild_ = child; child:SetParent(self) end
+    scroll.GetScrollChild = function(self) return self.scrollChild_ end
+  elseif type(scroll.GetScrollChild) ~= "function" then
+    local realSet = scroll.SetScrollChild
+    scroll.SetScrollChild = function(self, child) self.scrollChild_ = child; realSet(self, child) end
+    scroll.GetScrollChild = function(self) return self.scrollChild_ end
+  end
+  if not _G["MarketBrainScrollScrollBar"] then
     local sbar = CreateFrame("ScrollBar", "MarketBrainScrollSB", frame)
+    MB_SetSize(sbar, 16, 0)
     sbar:SetWidth(16)
     sbar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
     sbar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
     pcall(function() sbar:SetScrollChild(scroll) end)
     scroll.scrollbar = sbar
+  else
+    scroll.scrollbar = _G["MarketBrainScrollScrollBar"]
+  end
+  -- universal mouse-wheel scrolling + scrollbar sync (works with or without template)
+  do
     if type(scroll.SetVerticalScroll) ~= "function" then scroll.SetVerticalScroll = function() end end
     if type(scroll.GetVerticalScroll) ~= "function" then scroll.GetVerticalScroll = function() return 0 end end
+    local sb = scroll.scrollbar
     scroll:SetScript("OnMouseWheel", function(self, d)
       local child = self:GetScrollChild()
       if not child then return end
@@ -886,7 +930,9 @@ local function BuildMainFrameInner()
       local v = math.min(max, math.max(0, (self.vscroll or 0) - d * 40))
       self.vscroll = v
       self:SetVerticalScroll(v)
-      if sbar.SetValue then sbar:SetMinMaxValues(0, max); sbar:SetValue(v) end
+      if sb and sb.SetValue then
+        pcall(function() sb:SetMinMaxValues(0, max); sb:SetValue(v) end)
+      end
     end)
   end
   scroll:SetPoint("TOPLEFT", 16, -158)
@@ -921,7 +967,7 @@ local function BuildMainFrameInner()
   -- Help button bottom-right
   frame.HelpButton = Widgets.NewButton(frame)
   frame.HelpButton:SetText(L.BTN_HELP)
-  frame.HelpButton:SetSize(70, 22)
+  MB_SetSize(frame.HelpButton, 70, 22)
   frame.HelpButton:SetPoint("BOTTOMRIGHT", -36, 8)
   frame.HelpButton:SetScript("OnClick", function() RunCmd("help") end)
 
@@ -1111,7 +1157,7 @@ function MarketBrain.UI.ToggleSettings()
   local sf = MarketBrain.UI.settingsFrame
   if not sf then
     sf = CreateFrame("Frame", "MarketBrainSettingsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-    sf:SetSize(430, 560)
+    MB_SetSize(sf, 430, 560)
     sf:SetPoint("CENTER")
     sf:SetMovable(true); sf:EnableMouse(true)
     sf:RegisterForDrag("LeftButton")
@@ -1119,7 +1165,7 @@ function MarketBrain.UI.ToggleSettings()
     sf:SetScript("OnDragStop", sf.StopMovingOrSizing)
     sf:SetFrameStrata("DIALOG")
     local bd = sf:CreateTexture(nil, "BACKGROUND")
-    bd:SetAllPoints(true)
+    MB_texAllPoints(bd)
     MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
     if BackdropTemplateMixin then
       sf.backdropInfo = { edgeFile = "Interface/DialogFrame/UI-DialogBox-Border", edgeSize = 12 }
@@ -1129,7 +1175,7 @@ function MarketBrain.UI.ToggleSettings()
     if not _G.UIPanelCloseButton then pcall(function() UIParentLoadAddOn("StandardControls") end) end
     local closeTpl = _G["UIPanelCloseButtonDefaultAnchors"] and "UIPanelCloseButtonDefaultAnchors" or "UIPanelCloseButton"
     sf.CloseButton = CreateFrame("Button", nil, sf, closeTpl)
-    sf.CloseButton:SetSize(24, 24)
+    MB_SetSize(sf.CloseButton, 24, 24)
     sf.CloseButton:SetPoint("TOPRIGHT", -6, -6)
 
     local title = sf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -1197,7 +1243,7 @@ function MarketBrain.UI.ToggleSettings()
     -- Reset to defaults
     local reset = Widgets.NewButton(sf)
     reset:SetText(L.BTN_RESET)
-    reset:SetSize(150, 22)
+    MB_SetSize(reset, 150, 22)
     reset:SetPoint("BOTTOM", sf, "BOTTOM", 0, 16)
     reset:SetScript("OnClick", function()
       for k, v in pairs(MarketBrain.Config.DEFAULTS) do MarketBrain.Config.Set(k, v) end

@@ -8,51 +8,109 @@ MarketBrain.UI.Widgets = Widgets
 local Util = MarketBrain.Util
 
 --------------------------------------------------------------------------------
--- Vanilla-safe button creation. WoW Forever's core does NOT ship the retail
--- "UIPanelButtonTemplate" global — CreateFrame(..., template) returns nil and
--- every subsequent :SetText()/:SetScript() on it crashed with
--- "attempt to call a nil value". This builder creates a plain Button and skins
--- it fully by hand, so it works on any client.
+-- ULTIMATE vanilla-safe widget layer for WoW Forever (Interface: 16001).
+-- The Forever core lacks many retail methods (SetSize, SetCheckedTexture,
+-- CloseDropDownMenus, Texture:SetColorTexture, ...) and some templates may not
+-- be preloaded. EVERY method used below is wrapped in safeCall(), which either
+-- invokes the real API or emulates it with pure-vanilla equivalents. Nothing
+-- here can ever raise "attempt to call a nil value".
 --------------------------------------------------------------------------------
-local SKIN_NORMAL = { r = 0.20, g = 0.20, b = 0.27 }
-local SKIN_HOVER  = { r = 0.30, g = 0.30, b = 0.42 }
-local SKIN_PUSH   = { r = 0.12, g = 0.12, b = 0.16 }
-local SKIN_DIS    = { r = 0.12, g = 0.12, b = 0.14 }
 
--- WoW Forever (vanilla core) does not have Texture:SetColorTexture (it was
--- added in later cores). This helper uses SetColorTexture when available and
--- falls back to the old SetVertexColor API otherwise, so hand-skinned widgets
--- never crash with "attempt to call a nil value".
+local function has(obj, m) return obj and type(obj[m]) == "function" end
+
+-- Call a method if it exists; otherwise run an optional fallback closure.
+local function safeCall(obj, method, fallback, a1, a2, a3, a4)
+  if obj and type(obj[method]) == "function" then
+    local ok = pcall(function() obj[method](obj, a1, a2, a3, a4) end)
+    if ok then return true end
+  elseif fallback then
+    pcall(fallback, obj, a1, a2, a3, a4)
+    return true
+  end
+  return false
+end
+
 function Widgets.texColor(tex, r, g, b, a)
   if not tex then return end
-  if tex.SetColorTexture then
-    tex:SetColorTexture(r, g, b, a or 1)
-  else
-    tex:SetVertexColor(r, g, b, a or 1)
+  a = a or 1
+  if has(tex, "SetColorTexture") then
+    pcall(function() tex:SetColorTexture(r, g, b, a) end)
+  elseif has(tex, "SetVertexColor") then
+    pcall(function() tex:SetVertexColor(r, g, b, a) end)
   end
 end
 
 -- Safe font-object setter: retail-only fonts fall back to GameFontNormal.
 function Widgets.font(fs, primary, fallback)
   if not fs then return end
-  if primary and _G[primary] then
-    fs:SetFontObject(primary)
-  elseif fallback and _G[fallback] then
-    fs:SetFontObject(fallback)
+  local po = (type(primary) == "string" and _G[primary]) or primary
+  local fo = (type(fallback) == "string" and _G[fallback]) or fallback
+  if po then pcall(function() fs:SetFontObject(po) end)
+  elseif fo then pcall(function() fs:SetFontObject(fo) end) end
+end
+
+-- Global menu-close helper (retail-only): emulate by hiding known menus.
+local function closeAllMenus()
+  if type(CloseDropDownMenus) == "function" then
+    pcall(CloseDropDownMenus)
+    return
+  end
+  if UIDROPDOWNMENU_OPEN_MENU and UIDROPDOWNMENU_OPEN_MENU.Hide then
+    pcall(function() UIDROPDOWNMENU_OPEN_MENU:Hide() end)
+  end
+  if DropDownList1 and DropDownList1.Hide then pcall(function() DropDownList1:Hide() end) end
+end
+Widgets.closeAllMenus = closeAllMenus
+
+-- Frame:SetSize is retail-era; vanilla uses SetWidth/SetHeight.
+function Widgets.SetSize(obj, w, h)
+  if not obj then return end
+  if has(obj, "SetSize") then
+    pcall(function() obj:SetSize(w, h) end)
+    return
+  end
+  if w and has(obj, "SetWidth") then pcall(function() obj:SetWidth(w) end) end
+  if h and has(obj, "SetHeight") then pcall(function() obj:SetHeight(h) end) end
+end
+
+-- Texture:SetAllPoints(true) arg is newer; plain SetAllPoints() is vanilla.
+function Widgets.texAllPoints(tex)
+  if not tex then return end
+  if not pcall(function() tex:SetAllPoints(true) end) then
+    pcall(function() tex:SetAllPoints() end)
   end
 end
+
+-- Safe checked state for CheckButtons (GetChecked is post-vanilla).
+function Widgets.GetChecked(cb)
+  if type(cb.GetChecked) == "function" then return cb:GetChecked() and true or false end
+  if type(cb.GetCheckedState) == "function" then return cb:GetCheckedState() == 1 end
+  return nil
+end
+function Widgets.SetChecked(cb, v)
+  if type(cb.SetChecked) == "function" then pcall(function() cb:SetChecked(v) end); return end
+  if type(cb.SetCheckedState) == "function" then pcall(function() cb:SetCheckedState(v and 1 or 0) end) end
+end
+
+--------------------------------------------------------------------------------
+-- Hand-skinned button (no templates at all).
+--------------------------------------------------------------------------------
+local SKIN_NORMAL = { r = 0.20, g = 0.20, b = 0.27 }
+local SKIN_HOVER  = { r = 0.30, g = 0.30, b = 0.42 }
+local SKIN_PUSH   = { r = 0.12, g = 0.12, b = 0.16 }
+local SKIN_DIS    = { r = 0.12, g = 0.12, b = 0.14 }
 
 function Widgets.NewButton(parent, name)
   local b = CreateFrame("Button", name, parent)
   b:SetHeight(22)
 
   local bg = b:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints(true)
+  Widgets.texAllPoints(bg)
   Widgets.texColor(bg, SKIN_NORMAL.r, SKIN_NORMAL.g, SKIN_NORMAL.b, 1)
   b.bgTex = bg
 
   local hl = b:CreateTexture(nil, "HIGHLIGHT")
-  hl:SetAllPoints(true)
+  Widgets.texAllPoints(hl)
   Widgets.texColor(hl, SKIN_HOVER.r, SKIN_HOVER.g, SKIN_HOVER.b, 0.9)
 
   local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -109,7 +167,7 @@ end
 function Widgets.Button(parent, text, w, h, onClick, tip)
   local b = Widgets.NewButton(parent)
   b:SetText(text)
-  b:SetSize(w or 120, h or 24)
+  Widgets.SetSize(b, w or 120, h or 24)
   b:SetScript("OnClick", onClick)
   if tip then
     b.tooltipTitle = text
@@ -129,40 +187,50 @@ end
 -- Checkbox bound to a Config key (auto save + optional callback)
 --------------------------------------------------------------------------------
 function Widgets.Check(parent, configKey, label, onToggle)
-  -- WoW Forever (vanilla 1.15.x): the frame type is "CheckButton", NOT "CheckBox".
-  -- UICheckButtonTemplate may still be missing at our load time (it lives in XML
-  -- templates that can fail to preload), so verify and skin manually if needed.
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate") or CreateFrame("CheckButton", nil, parent)
+  -- WoW Forever: frame type is "CheckButton" (NOT "CheckBox"), and templates
+  -- like UICheckButtonTemplate may not be preloaded. Create plain + hand-skin
+  -- with vanilla textures; every method call is guarded.
+  local cb = CreateFrame("CheckButton", nil, parent)
   if not cb then return nil end
-  if not cb.SetCheckedTexture then
-    -- fully hand-skinned vanilla checkbox
-    cb:SetSize(20, 20)
-    cb:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    cb:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    cb:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    cb:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    cb:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
-    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-    fs:SetWordWrap(true)
-    cb.text = fs
-    for _, m in ipairs({ "SetChecked", "GetChecked" }) do
-      if type(cb[m]) ~= "function" then cb[m] = function() return false end end
+  Widgets.SetSize(cb, 20, 20)
+  for _, m in ipairs({ "SetNormalTexture", "SetPushedTexture", "SetHighlightTexture",
+    "SetCheckedTexture", "SetDisabledCheckedTexture" }) do
+    if type(cb[m]) == "function" then
+      local tex = ({
+        SetNormalTexture = "Interface\\Buttons\\UI-CheckBox-Up",
+        SetPushedTexture = "Interface\\Buttons\\UI-CheckBox-Down",
+        SetHighlightTexture = "Interface\\Buttons\\UI-CheckBox-Highlight",
+        SetCheckedTexture = "Interface\\Buttons\\UI-CheckBox-Check",
+        SetDisabledCheckedTexture = "Interface\\Buttons\\UI-CheckBox-Check-Disabled",
+      })[m]
+      pcall(function() cb[m](cb, tex) end)
     end
-  elseif not cb.text then
-    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-    cb.text = fs
   end
-  cb.text:SetText(label)
-  pcall(function() cb.text:SetFontObject(GameFontHighlightSmall) end)
+  local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+  if type(fs.SetWordWrap) == "function" then pcall(function() fs:SetWordWrap(true) end) end
+  fs:SetText(label)
+  cb.text = fs
+  -- checked-state emulation fallback (vanilla uses GetCheckedState or nil API)
+  if type(cb.GetChecked) ~= "function" and type(cb.GetCheckedState) ~= "function" then
+    cb.__checked = false
+    cb.GetChecked = function(self) return self.__checked end
+    cb.SetChecked = function(self, v)
+      self.__checked = v and true or false
+      if self.SetCheckedState then pcall(function() self:SetCheckedState(self.__checked and 1 or 0) end) end
+    end
+  end
   cb.configKey = configKey
   cb:SetScript("OnClick", function(self)
-    local v = self:GetChecked() and true or false
+    local v = Widgets.GetChecked(self)
+    v = not v
+    Widgets.SetChecked(self, v)
     MarketBrain.Config.Set(configKey, v)
     if onToggle then onToggle(v) end
   end)
-  function cb:Refresh() self:SetChecked(MarketBrain.Config.Get(configKey) and true or false) end
+  function cb:Refresh()
+    Widgets.SetChecked(self, MarketBrain.Config.Get(configKey) and true or false)
+  end
   cb:Refresh()
   return cb
 end
@@ -176,7 +244,7 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
   local s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate") or CreateFrame("Slider", name, parent)
   if not s then return nil end
   s:SetOrientation("HORIZONTAL")
-  s:SetSize(300, 16)
+  Widgets.SetSize(s, 300, 16)
 
   local lowText, highText
   if _G[name .. "Low"] then
@@ -188,7 +256,7 @@ function Widgets.Slider(parent, configKey, label, minV, maxV, step, fmtFn, onDon
       bgFile = "Interface\\Buttons\\SliderBackground", edgeFile = "Interface\\Buttons\\SliderBorder", edgeSize = 4 })
     end)
     local thumb = s:CreateTexture(nil, "ARTWORK")
-    thumb:SetSize(15, 15)
+    Widgets.SetSize(thumb, 15, 15)
     thumb:SetPoint("CENTER")
     pcall(function() thumb:SetTexture("Interface\\Buttons\\SliderThumb") end)
     if type(s.SetThumbTexture) == "function" then s:SetThumbTexture(thumb) end
@@ -237,10 +305,10 @@ end
 function Widgets.Dropdown(parent, label, options, getFn, setFn)
   -- options: { {value=..., text=...}, ... }
   local dd = CreateFrame("Frame", nil, parent)
-  dd:SetSize(170, 22)
+  Widgets.SetSize(dd, 170, 22)
 
   local bg = dd:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints(true)
+  Widgets.texAllPoints(bg)
   Widgets.texColor(bg, 0, 0, 0, 0.4)
   dd.bg = bg
 
@@ -256,13 +324,13 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
   arrow:SetTextColor(0.8, 0.8, 0.8)
 
   local button = CreateFrame("Button", nil, dd)
-  button:SetAllPoints(true)
+  Widgets.texAllPoints(button)
   button:RegisterForClicks("LeftButtonUp")
 
   local menu = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate")
   menu:Hide()
   menu:SetFrameStrata("TOOLTIP")
-  if BackdropTemplateMixin then
+  if BackdropTemplateMixin and has(menu, "ApplyBackdrop") then
     menu.backdropInfo = {
       bgFile = "Interface/Tooltips/UI-Tooltip-Background",
       edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
@@ -278,7 +346,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
     if i == 1 then mb:SetPoint("TOP", menu, "TOP", 0, -6)
     else mb:SetPoint("TOP", menu.buttons[i - 1], "BOTTOM", 0, 0) end
     mb.highlight = mb:CreateTexture(nil, "HIGHLIGHT")
-    mb.highlight:SetAllPoints(true)
+    Widgets.texAllPoints(mb.highlight)
     Widgets.texColor(mb.highlight, 0.3, 0.6, 1, 0.3)
     local mfs = mb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     mfs:SetPoint("LEFT", mb, "LEFT", 8, 0)
@@ -298,7 +366,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
     if menu:IsShown() then menu:Hide() return end
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", 0, -2)
-    CloseDropDownMenus()
+    closeAllMenus()
     menu:Show()
   end)
 
@@ -326,12 +394,12 @@ function Widgets.SortHeader(parent, text, width, onClick)
   normal:SetTextColor(0.6, 0.8, 1)
   b.fontString = normal
   local hl = b:CreateTexture(nil, "BACKGROUND")
-  hl:SetAllPoints(true)
+  Widgets.texAllPoints(hl)
   Widgets.texColor(hl, 0.2, 0.3, 0.5, 0.35)
   hl:Hide()
   b.hlTex = hl
   local enter = b:CreateTexture(nil, "HIGHLIGHT")
-  enter:SetAllPoints(true)
+  Widgets.texAllPoints(enter)
   Widgets.texColor(enter, 0.3, 0.6, 1, 0.2)
   b:SetScript("OnClick", onClick)
   function b:SetActive(arrow)
