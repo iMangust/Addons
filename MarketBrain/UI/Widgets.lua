@@ -504,7 +504,7 @@ function Widgets.Dropdown(parent, label, options, getFn, setFn)
 
   local menu = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate")
   menu:Hide()
-  menu:SetFrameStrata("TOOLTIP")
+  pcall(function() menu:SetFrameStrata("TOOLTIP") end)
   if BackdropTemplateMixin and has(menu, "ApplyBackdrop") then
     menu.backdropInfo = {
       bgFile = "Interface/Tooltips/UI-Tooltip-Background",

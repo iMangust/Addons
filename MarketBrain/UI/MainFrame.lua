@@ -1058,7 +1058,7 @@ end
 
 function MarketBrain.UI.Toggle()
   local f = MarketBrain.UI.CreateMainFrame()
-  if f:IsShown() then f:Hide() else f:Show(); f:SetFrameStrata("DIALOG"); MarketBrain.UI.UpdateStatus() end
+  if f:IsShown() then f:Hide() else f:Show(); pcall(function() f:SetFrameStrata("DIALOG") end); MarketBrain.UI.UpdateStatus() end
 end
 
 function MarketBrain.UI.CloseAll()
@@ -1176,7 +1176,7 @@ function MarketBrain.UI.ToggleSettings()
     sf:RegisterForDrag("LeftButton")
     sf:SetScript("OnDragStart", sf.StartMoving)
     sf:SetScript("OnDragStop", sf.StopMovingOrSizing)
-    sf:SetFrameStrata("DIALOG")
+    pcall(function() sf:SetFrameStrata("DIALOG") end)
     local bd = sf:CreateTexture(nil, "BACKGROUND")
     MB_texAllPoints(bd)
     MarketBrain.UI.Widgets.texColor(bd, 0.08, 0.08, 0.1, 0.95)
